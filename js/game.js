@@ -1,5 +1,5 @@
-// Rice Sort prototype: one chopstick (tip = mouse pointer) pushing rice grains, top-down view.
-// Physics: small position-based solver. Grains and the chopstick's contact part are capsules.
+// Rice Sort prototype: two chopsticks pushing red and white rice grains apart, top-down view.
+// Physics: small position-based solver. Grains are capsules, chopsticks are tapered rods.
 (() => {
   'use strict';
 
@@ -21,9 +21,8 @@
     stickLength: 560,      // the whole chopstick touches the table when lowered
     stickTipHalf: 3.2,     // half width at the tip (drawn and collision)
     stickEndHalf: 9,       // half width at the back end
-    stickAngle: 0,         // wheel angle at start. 0 = rod goes straight down from the tip; + leans to the right
+    stickAngle: 20 * Math.PI / 180, // fixed lean: left stick leans right (/), right stick leans left (\)
     lowerTime: 0.07,       // seconds to lower / raise
-    maxTilt: 0.35,         // lean at the screen edge (about 20 deg): further right leans right, further left leans left
   };
 
   const canvas = document.getElementById('c');
@@ -200,27 +199,32 @@
     applyCorrection(B, nx, ny, mx, my, lambda);
   }
 
-  // ---------- chopstick ----------
-  const stick = {
-    x: W / 2, y: H * 0.25,      // tip (= pointer)
-    tx: W / 2, ty: H * 0.25,    // pointer target this frame
-    angle: CFG.stickAngle, ta: CFG.stickAngle, // current / target angle
-    base: CFG.stickAngle,       // angle set with the wheel; the lean from position is added on top
-    down: false, height: 1,     // 1 = raised, 0 = touching the table
-  };
-  function stickDir() { return [Math.sin(stick.angle), Math.cos(stick.angle)]; }
-  function touching() { return stick.height < 0.15; }
+  // ---------- chopsticks ----------
+  // Two chopsticks with fixed angles: the left one leans right ("/", back end down-left),
+  // the right one leans left ("\", back end down-right). Clicking a half of the screen
+  // brings that half's chopstick to the cursor and lowers it; only that one touches the table.
+  function makeStick(side, restX) {
+    const angle = side * CFG.stickAngle;  // side -1 = left stick, +1 = right stick
+    return {
+      side, x: restX, y: H * 0.22, tx: restX, ty: H * 0.22,
+      angle, down: false, height: 1,      // height 1 = raised, 0 = touching the table
+      sides: new Int8Array(0),            // which side of this stick each grain is on (see recordSides)
+    };
+  }
+  const sticks = [makeStick(-1, W * 0.3), makeStick(1, W * 0.7)];
+  function stickDir(s) { return [Math.sin(s.angle), Math.cos(s.angle)]; }
+  function touching(s) { return s.height < 0.15; }
 
   // Which side of the chopstick each grain is on, taken before the stick moves this substep.
   // A grain is always pushed back to that side, so a fast sweep can never pass through it.
-  let sides = new Int8Array(0);
-  function recordSides() {
-    if (sides.length !== grains.length) sides = new Int8Array(grains.length);
-    const [dx, dy] = stickDir();
+  function recordSides(s) {
+    if (s.sides.length !== grains.length) s.sides = new Int8Array(grains.length);
+    const sides = s.sides;
+    const [dx, dy] = stickDir(s);
     const reach = CFG.stickLength + CFG.grainHalf + CFG.stickEndHalf + CFG.grainRad;
-    const on = touching();
+    const on = touching(s);
     for (let i = 0; i < grains.length; i++) {
-      const g = grains[i], ox = g.x - stick.x, oy = g.y - stick.y;
+      const g = grains[i], ox = g.x - s.x, oy = g.y - s.y;
       const t = ox * dx + oy * dy;
       if (!on || t < -reach * 0.2 || t > reach) { sides[i] = 0; continue; }
       sides[i] = ox * -dy + oy * dx >= 0 ? 1 : -1; // sign of the distance from the stick line
@@ -232,12 +236,13 @@
     return CFG.stickTipHalf + (CFG.stickEndHalf - CFG.stickTipHalf) * u;
   }
 
-  function solveStick() {
-    if (!touching()) return;
-    const [dx, dy] = stickDir();
+  function solveStick(st) {
+    if (!touching(st)) return;
+    const sides = st.sides;
+    const [dx, dy] = stickDir(st);
     const px = -dy, py = dx;                   // perpendicular of the stick
     const len = CFG.stickLength;
-    const ax = stick.x, ay = stick.y, bx = ax + dx * len, by = ay + dy * len;
+    const ax = st.x, ay = st.y, bx = ax + dx * len, by = ay + dy * len;
     const Rtip = CFG.stickTipHalf + CFG.grainRad;
     const reach = len + CFG.grainHalf + CFG.stickEndHalf + CFG.grainRad;
     for (let i = 0; i < grains.length; i++) {
@@ -287,33 +292,32 @@
   // ---------- simulation step ----------
   function step(dt) {
     if (!(dt > 0)) return;
-    const target = stick.down ? 0 : 1;
     const dh = dt / CFG.lowerTime;
-    stick.height = target < stick.height ? Math.max(target, stick.height - dh) : Math.min(target, stick.height + dh);
+    for (const s of sticks) {
+      const target = s.down ? 0 : 1;
+      s.height = target < s.height ? Math.max(target, s.height - dh) : Math.min(target, s.height + dh);
+    }
     updateFalling(dt);
 
-    // More substeps when the stick moves far this frame, so each sweep step stays under ~3px.
-    // Lean by where the tip is: further right leans the back end right, further left leans it left.
-    const u = Math.max(-1, Math.min(1, (stick.tx - W / 2) / (W / 2)));
-    const tilt = u * CFG.maxTilt;
-    stick.ta = stick.base + tilt;
-
-    const sx0 = stick.x, sy0 = stick.y, a0 = stick.angle;
-    const travel = Math.hypot(stick.tx - sx0, stick.ty - sy0) + Math.abs(stick.ta - a0) * CFG.stickLength;
+    // More substeps when a stick moves far this frame, so each sweep step stays under ~3px.
+    const from = sticks.map(s => [s.x, s.y]);
+    let travel = 0;
+    for (const s of sticks) travel = Math.max(travel, Math.hypot(s.tx - s.x, s.ty - s.y));
     const S = Math.min(CFG.maxSubsteps, Math.max(CFG.substeps, Math.ceil(travel / 3))), h = dt / S;
     const lin = Math.exp(-CFG.friction * h), ang = Math.exp(-CFG.angFriction * h);
     for (let k = 1; k <= S; k++) {
-      recordSides();
-      stick.x = sx0 + (stick.tx - sx0) * k / S; // sweep the stick through the substeps
-      stick.y = sy0 + (stick.ty - sy0) * k / S;
-      stick.angle = a0 + (stick.ta - a0) * k / S;
+      sticks.forEach((s, i) => {
+        recordSides(s);
+        s.x = from[i][0] + (s.tx - from[i][0]) * k / S; // sweep the stick through the substeps
+        s.y = from[i][1] + (s.ty - from[i][1]) * k / S;
+      });
       for (const g of grains) {
         g.px = g.x; g.py = g.y; g.pa = g.a;
         g.x += g.vx * h; g.y += g.vy * h; g.a += g.va * h;
       }
-      solveStick();
+      for (const s of sticks) solveStick(s);
       solveGrainPairs();
-      solveStick();      // the stick wins over grain-grain pushes
+      for (const s of sticks) solveStick(s); // the sticks win over grain-grain pushes
       solveBounds();
       for (const g of grains) {
         g.vx = (g.x - g.px) / h * lin; g.vy = (g.y - g.py) / h * lin; g.va = (g.a - g.pa) / h * ang;
@@ -388,8 +392,8 @@
     ctx.ellipse(x, y, L + r, r, a, 0, Math.PI * 2);
   }
 
-  function drawStick() {
-    const [dx, dy] = stickDir();
+  function drawStick(stick) {
+    const [dx, dy] = stickDir(stick);
     const px = -dy, py = dx; // perpendicular
     const len = CFG.stickLength, w0 = CFG.stickTipHalf, w1 = CFG.stickEndHalf;
     const lift = stick.height; // 0..1
@@ -426,7 +430,7 @@
     if (showContact) {
       // where a grain's centerline can't go: the stick shape grown by the grain radius
       const r = CFG.grainRad, a = w0 + r, b = w1 + r;
-      ctx.strokeStyle = touching() ? 'rgba(255,90,90,0.85)' : 'rgba(120,200,255,0.6)';
+      ctx.strokeStyle = touching(stick) ? 'rgba(255,90,90,0.85)' : 'rgba(120,200,255,0.6)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(tipX + px * a, tipY + py * a);
@@ -446,22 +450,27 @@
   }
 
   // ---------- input ----------
-  function setTarget(e) {
+  // Clicking the left half picks the left chopstick, the right half the right one.
+  let active = null;
+  function pointerPos(e) {
     const r = canvas.getBoundingClientRect();
-    stick.tx = e.clientX - r.left; stick.ty = e.clientY - r.top;
+    return [e.clientX - r.left, e.clientY - r.top];
   }
   canvas.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
-    setTarget(e); stick.down = true; canvas.setPointerCapture(e.pointerId);
+    const [x, y] = pointerPos(e);
+    active = x < W / 2 ? sticks[0] : sticks[1];
+    active.x = active.tx = x; active.y = active.ty = y; // jump to the cursor while raised, then lower
+    active.height = 1; active.down = true;
+    canvas.setPointerCapture(e.pointerId);
   });
-  canvas.addEventListener('pointermove', setTarget);
-  const release = () => { stick.down = false; };
+  canvas.addEventListener('pointermove', e => {
+    if (!active) return;
+    [active.tx, active.ty] = pointerPos(e);
+  });
+  const release = () => { if (active) active.down = false; active = null; };
   canvas.addEventListener('pointerup', release);
   canvas.addEventListener('pointercancel', release);
-  canvas.addEventListener('wheel', e => {
-    e.preventDefault();
-    stick.base = Math.max(-1.2, Math.min(1.2, stick.base + Math.sign(e.deltaY) * 0.08));
-  }, { passive: false });
   window.addEventListener('keydown', e => {
     if (e.key === 'r' || e.key === 'R') restart();
     if (e.key === 'd' || e.key === 'D') showContact = !showContact;
@@ -476,13 +485,13 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawTable();
     drawGrains();
-    drawStick();
+    // the one higher off the table is drawn on top
+    for (const s of [...sticks].sort((a, b) => a.height - b.height)) drawStick(s);
     drawFalling();
     updateHud();
     requestAnimationFrame(frame);
   }
   restart();
-  stick.x = stick.tx = W / 2; stick.y = stick.ty = H * 0.2;
-  window.__rice = { grains, falling, stick, CFG, step, restart, nextWave, onCorrectSide, get wave() { return wave; }, paused: false }; // for debugging in the console
+  window.__rice = { grains, falling, sticks, CFG, step, restart, nextWave, onCorrectSide, get wave() { return wave; }, paused: false }; // for debugging in the console
   requestAnimationFrame(frame);
 })();

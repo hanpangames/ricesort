@@ -6,7 +6,7 @@
 <title>Rice Sort — prototype</title>
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #1c1f24; }
-  canvas { display: block; width: 100vw; height: 100vh; cursor: none; touch-action: none; }
+  canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; touch-action: none; }
   #hud { position: fixed; top: 12px; left: 0; right: 0; display: flex; justify-content: center;
          gap: 24px; font: 600 18px/1.2 system-ui, sans-serif; color: #e8e2d4; pointer-events: none; }
   #hud span { background: rgba(0,0,0,.35); padding: 6px 14px; border-radius: 8px; }
@@ -17,7 +17,7 @@
 <body>
 <canvas id="c"></canvas>
 <div id="hud"><span id="wave">웨이브 1</span><span id="remain">남은 쌀알 0</span></div>
-<div id="help">빨강은 왼쪽, 흰색은 오른쪽으로 · 누르고 드래그: 젓가락으로 밀기 · 휠: 젓가락 각도 · R: 처음부터 · D: 충돌 범위 보기</div>
+<div id="help">빨강은 왼쪽, 흰색은 오른쪽으로 · 왼쪽을 누르면 왼쪽 젓가락, 오른쪽을 누르면 오른쪽 젓가락 · 누른 채 드래그해서 밀기 · R: 처음부터 · D: 충돌 범위 보기</div>
 <script src="js/game.js"></script>
 </body>
 </html>
