@@ -25,7 +25,14 @@
     stickAngle: 20 * Math.PI / 180, // fixed lean: left stick leans right (/), right stick leans left (\)
     lowerTime: 0.07,       // seconds to lower / raise
     returnTime: 0.08,      // time constant of the glide back to the rest spot after release
+    maxLean: 40 * Math.PI / 180, // mobile: the trailing chopstick never leans further than this
   };
+
+  // Mobile version: one chopstick driven by touch (or the mouse, with ?mobile in the URL).
+  // It starts upright where you touch, and its back end trails behind the tip as you drag,
+  // so dragging right leans it like the PC left stick ("/") and dragging left like the right one ("\").
+  const MOBILE = new URLSearchParams(location.search).has('mobile') ||
+    window.matchMedia('(pointer: coarse)').matches;
 
   const canvas = document.getElementById('c');
   const ctx = canvas.getContext('2d');
@@ -235,17 +242,30 @@
   // Rest spot each chopstick goes back to when released.
   function restPos(s) { return [W * (0.5 + 0.2 * s.side), H * 0.22]; }
   function makeStick(side) {
-    const angle = side * CFG.stickAngle;  // side -1 = left stick, +1 = right stick
+    const angle = side * CFG.stickAngle;  // side -1 = left stick, +1 = right stick, 0 = mobile stick
     const s = {
       side, x: 0, y: 0, tx: 0, ty: 0, returning: false,
-      angle, down: false, height: 1,      // height 1 = raised, 0 = touching the table
+      angle, ta: angle,                   // angle now, and where it is heading this frame
+      trail: side === 0, bx: 0, by: 0,    // mobile stick: its angle comes from a trailing back end
+      down: false, height: 1,             // height 1 = raised, 0 = touching the table
       sides: new Int8Array(0),            // which side of this stick each grain is on (see recordSides)
       cand: new Int32Array(0), nCand: 0,  // grains the stick may reach this frame (see findCandidates)
     };
     [s.x, s.y] = restPos(s); s.tx = s.x; s.ty = s.y;
+    s.bx = s.x; s.by = s.y + CFG.stickLength;
     return s;
   }
-  const sticks = [makeStick(-1), makeStick(1)];
+  const sticks = MOBILE ? [makeStick(0)] : [makeStick(-1), makeStick(1)];
+  // Mobile stick: the rod points from the tip to its back end, which is dragged behind the tip like
+  // a pulled stick. Moving leans it behind the motion, and it stays leaned when you stop.
+  function trailStick(s, dt) {
+    // The back end never drifts back on its own: it stays where it is and is only dragged along
+    // by the tip when the rod would otherwise stretch or lean past maxLean.
+    const L = CFG.stickLength;
+    const a = Math.max(-CFG.maxLean, Math.min(CFG.maxLean, Math.atan2(s.bx - s.tx, Math.max(1e-3, s.by - s.ty))));
+    s.bx = s.tx + Math.sin(a) * L; s.by = s.ty + Math.cos(a) * L; // keep the rod its full length
+    s.ta = a;
+  }
   function stickDir(s) { return [Math.sin(s.angle), Math.cos(s.angle)]; }
   function touching(s) { return s.height < 0.15; }
 
@@ -254,10 +274,20 @@
   // Grains the stick can reach this frame: inside the band the rod sweeps from (fx, fy) to its
   // target, plus a margin for grains that get pushed along. Only these are checked each substep,
   // so a big pile far from the stick costs nothing extra on a fast sweep.
-  function findCandidates(s, fx, fy) {
+  function findCandidates(s, fx, fy, fa) {
     if (s.cand.length < grains.length) s.cand = new Int32Array(grains.length * 2);
     s.nCand = 0;
     if (!touching(s)) return;
+    if (Math.abs(s.ta - fa) > 1e-4) {
+      // Turning this frame (mobile stick): take every grain within reach of the tip, before or after.
+      const r = CFG.stickLength + CFG.stickEndHalf + CFG.grainHalf + CFG.grainRad + 40, r2 = r * r;
+      for (let i = 0; i < grains.length; i++) {
+        const g = grains[i];
+        const d1 = (g.x - fx) ** 2 + (g.y - fy) ** 2, d2 = (g.x - s.tx) ** 2 + (g.y - s.ty) ** 2;
+        if (d1 <= r2 || d2 <= r2) s.cand[s.nCand++] = i;
+      }
+      return;
+    }
     const [dx, dy] = stickDir(s), px = -dy, py = dx, len = CFG.stickLength;
     const margin = CFG.stickEndHalf + CFG.grainHalf + CFG.grainRad + 40;
     const ma = (s.tx - fx) * dx + (s.ty - fy) * dy;   // motion along the stick
@@ -365,12 +395,16 @@
       s.tx += (rx - s.tx) * k; s.ty += (ry - s.ty) * k;
       if (Math.hypot(rx - s.tx, ry - s.ty) < 0.5) { s.tx = rx; s.ty = ry; s.returning = false; }
     }
+    for (const s of sticks) if (s.trail) trailStick(s, dt);
 
-    // More substeps when a stick moves far this frame, so each sweep step stays under ~3px.
-    const from = sticks.map(s => [s.x, s.y]);
-    sticks.forEach((s, i) => findCandidates(s, from[i][0], from[i][1]));
+    // More substeps when a stick moves far this frame, so each sweep step stays under ~3px
+    // (turning counts too: the back end of a turning stick moves angle x length).
+    const from = sticks.map(s => [s.x, s.y, s.angle]);
+    sticks.forEach((s, i) => findCandidates(s, from[i][0], from[i][1], from[i][2]));
     let travel = 0;
-    for (const s of sticks) travel = Math.max(travel, Math.hypot(s.tx - s.x, s.ty - s.y));
+    for (const s of sticks) {
+      travel = Math.max(travel, Math.hypot(s.tx - s.x, s.ty - s.y), Math.abs(s.ta - s.angle) * CFG.stickLength);
+    }
     const S = Math.min(CFG.maxSubsteps, Math.max(CFG.substeps, Math.ceil(travel / 3))), h = dt / S;
     const lin = Math.exp(-CFG.friction * h), ang = Math.exp(-CFG.angFriction * h);
     // Grain-grain contacts are the costly part (all grains, every pass). A fast sweep needs many
@@ -382,6 +416,7 @@
         recordSides(s);
         s.x = from[i][0] + (s.tx - from[i][0]) * k / S; // sweep the stick through the substeps
         s.y = from[i][1] + (s.ty - from[i][1]) * k / S;
+        s.angle = from[i][2] + (s.ta - from[i][2]) * k / S;
       });
       for (const g of grains) {
         g.px = g.x; g.py = g.y; g.pa = g.a;
@@ -582,13 +617,15 @@
     return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; // screen px -> game units
   }
   function syncButtons(e) {
+    if (MOBILE && e.isPrimary === false) return; // mobile: only the first finger drives the stick
     const [x, y] = pointerPos(e);
-    const want = [(e.buttons & 1) !== 0, (e.buttons & 2) !== 0];
-    for (let i = 0; i < 2; i++) {
+    const want = MOBILE ? [(e.buttons & 1) !== 0] : [(e.buttons & 1) !== 0, (e.buttons & 2) !== 0];
+    for (let i = 0; i < sticks.length; i++) {
       const s = sticks[i];
       if (want[i] && !held[i]) {             // just pressed
         s.x = s.tx = x; s.y = s.ty = y;      // jump to the cursor while raised, then lower
         s.height = 1; s.down = true; s.returning = false;
+        if (s.trail) { s.angle = s.ta = 0; s.bx = x; s.by = y + CFG.stickLength; } // start upright
       } else if (!want[i] && held[i]) {      // just released
         s.down = false; s.returning = true;
       }
@@ -694,6 +731,19 @@
       if (!perfEl.hidden) perfEl.textContent = `${Math.round(fpsFrames * 1000 / (now - fpsSince))} fps · physics ${(physMs / fpsFrames).toFixed(1)} ms · draw ${(drawMs / fpsFrames).toFixed(1)} ms · ${grains.length + falling.length} grains`;
       fpsFrames = 0; fpsSince = now; physMs = 0; drawMs = 0;
     }
+  }
+
+  // ---------- mobile screen texts and buttons ----------
+  if (MOBILE) {
+    document.getElementById('mouseArt').style.display = 'none';
+    document.getElementById('mapText').innerHTML = 'Touch and drag<br>to move the chopstick';
+    document.getElementById('help').textContent = 'Black rice to the left, white rice to the right · Drag to move the chopstick';
+    const mbar = document.getElementById('mbar'), mSound = document.getElementById('mSound');
+    const showSound = () => { mSound.textContent = RiceSound.muted ? 'Sound off' : 'Sound on'; };
+    mbar.hidden = false; showSound();
+    document.getElementById('mRestart').addEventListener('click', askRestart);
+    document.getElementById('mHelp').addEventListener('click', openIntro);
+    mSound.addEventListener('click', () => { RiceSound.toggleMute(); showSound(); });
   }
 
   // ---------- loop ----------
