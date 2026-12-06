@@ -34,14 +34,21 @@
   // The table is a fixed 1280 x 720 (16:9) area, scaled to fit the window, so every player
   // gets the same room and the same grain sizes. All game coordinates are in these units.
   const W = 1280, H = 720;
-  let dpr = 1;                 // canvas pixels per game unit (screen scale x device pixel ratio)
+  let dpr = 1, dprY = 1;       // canvas pixels per game unit, across and down (screen scale x device pixel ratio)
   let showContact = false;
 
+  // Physics runs in fixed game units; only drawing is scaled. The canvas is sized and placed on
+  // whole device pixels, so the browser never resamples (blurs) the finished frame.
   function resize() {
-    const scale = Math.min(window.innerWidth / W, window.innerHeight / H);
-    dpr = scale * (window.devicePixelRatio || 1);
-    canvas.style.width = `${W * scale}px`; canvas.style.height = `${H * scale}px`;
-    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    const ratio = window.devicePixelRatio || 1;
+    const devW = Math.floor(window.innerWidth * ratio), devH = Math.floor(window.innerHeight * ratio);
+    const scale = Math.min(devW / W, devH / H);
+    const bw = Math.floor(W * scale), bh = Math.floor(H * scale);
+    canvas.width = bw; canvas.height = bh;
+    canvas.style.width = `${bw / ratio}px`; canvas.style.height = `${bh / ratio}px`;
+    canvas.style.left = `${Math.floor((devW - bw) / 2) / ratio}px`;
+    canvas.style.top = `${Math.floor((devH - bh) / 2) / ratio}px`;
+    dpr = bw / W; dprY = bh / H;
   }
   window.addEventListener('resize', resize);
   resize();
@@ -425,47 +432,67 @@
 
   // Grains on the table are stamped from a pre-drawn sprite sheet (every color, shade level and
   // angle step) instead of filling three ellipses each: thousands of grains stay cheap to draw.
-  const SPR_ANGLES = 48;          // angle steps over half a turn (a grain looks the same turned 180°)
+  // The sheet is drawn for the current screen size (rebuilt when the window is resized), at twice
+  // the screen resolution, and every cell is a whole number of pixels, so stamped grains are
+  // scaled down cleanly instead of stretched or bled into their neighbours.
+  const SPR_ANGLES = 64;          // angle steps over half a turn (a grain looks the same turned 180°)
   const SPR_SHADES = 4;
-  const SPR_CELL = 16;            // sprite cell size in CSS px, big enough for a grain at any angle
-  let sprites = null, spritesDpr = 0;
+  const SPR_CELL = 16;            // cell size in game units, big enough for a grain at any angle
+  const SPR_SUPER = 2;            // sheet resolution relative to the screen
+  let sprites = null, spritesKey = '', sprPx = 0, sprUnits = 0;
   function buildSprites() {
-    const L = CFG.grainHalf, r = CFG.grainRad, c = SPR_CELL, h = c / 2;
-    const rows = 1 + 2 * SPR_SHADES;  // row 0: shadow; then each color x shade
+    const L = CFG.grainHalf, r = CFG.grainRad, k0 = dpr * SPR_SUPER;
+    const P = Math.ceil(SPR_CELL * k0);  // cell size in sheet pixels (whole number)
+    const rows = 1 + 2 * SPR_SHADES;     // row 0: shadow; then each color x shade
     const cv = document.createElement('canvas');
-    cv.width = SPR_ANGLES * c * dpr; cv.height = rows * c * dpr;
+    cv.width = SPR_ANGLES * P; cv.height = rows * P;
     const sx = cv.getContext('2d');
-    sx.scale(dpr, dpr);
-    const ell = (x, y, a, LL, rr) => { sx.beginPath(); sx.ellipse(x, y, LL + rr, rr, a, 0, Math.PI * 2); sx.fill(); };
+    const ell = (col, row, ox, oy, a, LL, rr) => {
+      sx.setTransform(k0, 0, 0, k0, (col + 0.5) * P, (row + 0.5) * P);
+      sx.beginPath(); sx.ellipse(ox, oy, LL + rr, rr, a, 0, Math.PI * 2); sx.fill();
+    };
     for (let i = 0; i < SPR_ANGLES; i++) {
-      const a = i / SPR_ANGLES * Math.PI, x = i * c + h;
-      sx.fillStyle = pal.grainShadow; ell(x, h, a, L, r);
+      const a = i / SPR_ANGLES * Math.PI;
+      sx.fillStyle = pal.grainShadow; ell(i, 0, 0, 0, a, L, r);
       for (const col of [LEFT, RIGHT]) {
         const rgb = col === LEFT ? pal.left : pal.right;
         for (let k = 0; k < SPR_SHADES; k++) {
-          const y = (1 + col * SPR_SHADES + k) * c + h, s = 0.88 + 0.12 * (k + 0.5) / SPR_SHADES;
+          const row = 1 + col * SPR_SHADES + k, s = 0.88 + 0.12 * (k + 0.5) / SPR_SHADES;
           sx.fillStyle = `rgb(${Math.round(rgb[0] * s)},${Math.round(rgb[1] * s)},${Math.round(rgb[2] * s)})`;
-          ell(x, y, a, L, r);
+          ell(i, row, 0, 0, a, L, r);
           sx.fillStyle = col === LEFT ? pal.leftShine : pal.rightShine;
-          ell(x - 0.6, y - 0.7, a, L * 0.7, r * 0.35);
+          ell(i, row, -0.6, -0.7, a, L * 0.7, r * 0.35);
         }
       }
     }
-    sprites = cv; spritesDpr = dpr;
+    sprites = cv; spritesKey = `${dpr}`; sprPx = P; sprUnits = P / k0; // drawn size in game units
   }
   function spriteCol(g) {
     const a = ((g.a % Math.PI) + Math.PI) % Math.PI;
     return Math.round(a / Math.PI * SPR_ANGLES) % SPR_ANGLES;
   }
+  let vectorGrains = false; // test mode can switch to plain vector drawing to compare
   function drawGrains() {
-    if (spritesDpr !== dpr) buildSprites();
-    const c = SPR_CELL, s = c * dpr, h = c / 2;
+    if (vectorGrains) return drawGrainsVector();
+    if (spritesKey !== `${dpr}`) buildSprites();
+    const P = sprPx, D = sprUnits, h = D / 2;
     for (const g of grains) { // all shadows first, so no shadow falls on top of a grain
-      ctx.drawImage(sprites, spriteCol(g) * s, 0, s, s, g.x + 0.9 - h, g.y + 1.3 - h, c, c);
+      ctx.drawImage(sprites, spriteCol(g) * P, 0, P, P, g.x + 0.9 - h, g.y + 1.3 - h, D, D);
     }
     for (const g of grains) {
       const k = Math.min(SPR_SHADES - 1, Math.floor((g.shade - 0.88) / 0.12 * SPR_SHADES));
-      ctx.drawImage(sprites, spriteCol(g) * s, (1 + g.color * SPR_SHADES + k) * s, s, s, g.x - h, g.y - h, c, c);
+      ctx.drawImage(sprites, spriteCol(g) * P, (1 + g.color * SPR_SHADES + k) * P, P, P, g.x - h, g.y - h, D, D);
+    }
+  }
+  function drawGrainsVector() {
+    const L = CFG.grainHalf, r = CFG.grainRad;
+    ctx.fillStyle = pal.grainShadow;
+    for (const g of grains) { capsulePath(g.x + 0.9, g.y + 1.3, g.a, L, r); ctx.fill(); }
+    for (const g of grains) {
+      ctx.fillStyle = grainColor(g);
+      capsulePath(g.x, g.y, g.a, L, r); ctx.fill();
+      ctx.fillStyle = g.color === LEFT ? pal.leftShine : pal.rightShine;
+      capsulePath(g.x - 0.6, g.y - 0.7, g.a, L * 0.7, r * 0.35); ctx.fill();
     }
   }
 
@@ -606,7 +633,7 @@
   // Drops 1000 grains in the middle and shows the frame rate, for stress-testing on other PCs.
   const testMode = new URLSearchParams(location.search).has('test');
   const testPanel = document.getElementById('test'), fpsEl = document.getElementById('fps');
-  let fpsFrames = 0, fpsSince = performance.now();
+  let fpsFrames = 0, fpsSince = performance.now(), physMs = 0, drawMs = 0;
   if (testMode) {
     testPanel.hidden = false;
     document.getElementById('test1000').addEventListener('click', e => {
@@ -614,13 +641,18 @@
       dropWave(1000, H / 2); // the middle of the screen
       e.currentTarget.blur(); // so Space / Enter don't press it again
     });
+    document.getElementById('testDraw').addEventListener('click', e => {
+      vectorGrains = !vectorGrains;
+      e.currentTarget.textContent = `Draw: ${vectorGrains ? 'vector' : 'sprite'}`;
+      e.currentTarget.blur();
+    });
   }
   function updateFps(now) {
     if (!testMode) return;
     fpsFrames++;
     if (now - fpsSince >= 500) {
-      fpsEl.textContent = `${Math.round(fpsFrames * 1000 / (now - fpsSince))} fps · ${grains.length + falling.length} grains`;
-      fpsFrames = 0; fpsSince = now;
+      fpsEl.textContent = `${Math.round(fpsFrames * 1000 / (now - fpsSince))} fps · physics ${(physMs / fpsFrames).toFixed(1)} ms · draw ${(drawMs / fpsFrames).toFixed(1)} ms · ${grains.length + falling.length} grains`;
+      fpsFrames = 0; fpsSince = now; physMs = 0; drawMs = 0;
     }
   }
 
@@ -630,14 +662,17 @@
     const dt = Math.min(1 / 30, (now - last) / 1000);
     last = now;
     updateFps(now);
+    const t0 = performance.now();
     if (intro.hidden && !window.__rice.paused) step(dt); // frozen while the how-to-play screen is up
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const t1 = performance.now();
+    ctx.setTransform(dpr, 0, 0, dprY, 0, 0);
     drawTable();
     drawGrains();
     // the one higher off the table is drawn on top
     for (const s of [...sticks].sort((a, b) => a.height - b.height)) drawStick(s);
     drawFalling();
     updateHud();
+    physMs += t1 - t0; drawMs += performance.now() - t1; // shown in test mode
     requestAnimationFrame(frame);
   }
   document.body.style.background = pal.page;

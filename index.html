@@ -7,8 +7,8 @@
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #2a2c30;
                user-select: none; -webkit-user-select: none; } /* clicking and dragging must not select the HUD text */
-  /* fixed 16:9 table, sized by game.js to fit the window and centered */
-  canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: block;
+  /* fixed 16:9 table; game.js sizes and centers it on whole device pixels */
+  canvas { position: absolute; display: block;
            cursor: crosshair; touch-action: none; box-shadow: 0 0 40px rgba(0,0,0,.45); }
   #hud { position: fixed; top: 12px; left: 0; right: 0; display: flex; justify-content: center;
          gap: 12px; font: 600 18px/1.2 system-ui, sans-serif; color: #e8e2d4; pointer-events: none; }
@@ -46,7 +46,7 @@
 <div id="hud"><span id="sorted">Sorted 0</span><span id="remain">Remaining 0</span></div>
 <div id="help">Black rice to the left, white rice to the right · Left / right mouse button: left / right chopstick · R: restart · H: controls</div>
 
-<div id="test" hidden><button id="test1000" type="button">TEST +1000</button><span id="fps">– fps</span></div>
+<div id="test" hidden><button id="test1000" type="button">TEST +1000</button><button id="testDraw" type="button">Draw: sprite</button><span id="fps">– fps</span></div>
 
 <div id="intro">
   <div class="card">
