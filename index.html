@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rice Sort — prototype</title>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #1c1f24; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #4a4d53; }
   canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; touch-action: none; }
   #hud { position: fixed; top: 12px; left: 0; right: 0; display: flex; justify-content: center;
          gap: 24px; font: 600 18px/1.2 system-ui, sans-serif; color: #e8e2d4; pointer-events: none; }
@@ -16,8 +16,8 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="hud"><span id="remain">남은 쌀알 0</span></div>
-<div id="help"><span id="goal"></span> · 좌클릭: 왼쪽 젓가락 · 우클릭: 오른쪽 젓가락 · 누른 채 드래그해서 밀기, 놓으면 제자리로 · R: 처음부터 · C: 색 바꾸기 · D: 충돌 범위 보기</div>
+<div id="hud"><span id="remain">Remaining 0</span></div>
+<div id="help">Black rice to the left, white rice to the right · Left / right mouse button: left / right chopstick · R: restart</div>
 <script src="js/game.js"></script>
 </body>
 </html>
