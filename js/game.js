@@ -608,7 +608,54 @@
   function closeIntro() {
     RiceSound.init(); // audio may only start from a click or key press
     intro.hidden = true;
-    if (!started) { started = true; restart(); }
+    if (!started) {
+      started = true; restart();
+      history.pushState({ riceSort: true }, ''); // an extra history step, so Back asks first (see popstate)
+    }
+  }
+
+  // ---------- "are you sure?" ----------
+  // R (start over) and leaving the page (Back button, mouse back button, closing or reloading
+  // the tab) ask first, so a slip doesn't throw away a table full of sorted rice.
+  const confirmEl = document.getElementById('confirm');
+  const confirmText = document.getElementById('confirmText');
+  const confirmYes = document.getElementById('confirmYes'), confirmNo = document.getElementById('confirmNo');
+  let onConfirmYes = null, onConfirmNo = null, leaving = false;
+  function askConfirm(text, yesLabel, onYes, onNo) {
+    syncButtons({ clientX: 0, clientY: 0, buttons: 0 }); // lift any held chopstick
+    RiceSound.rustle(0, 0);
+    confirmText.textContent = text; confirmYes.textContent = yesLabel;
+    onConfirmYes = onYes; onConfirmNo = onNo || null;
+    confirmEl.hidden = false;
+    confirmNo.focus();                  // Enter / Space keep playing; the safe choice is the default
+  }
+  function closeConfirm(yes) {
+    confirmEl.hidden = true;
+    const f = yes ? onConfirmYes : onConfirmNo;
+    onConfirmYes = onConfirmNo = null;
+    if (f) f();
+  }
+  confirmYes.addEventListener('click', () => closeConfirm(true));
+  confirmNo.addEventListener('click', () => closeConfirm(false));
+  function hasProgress() { return started && grains.length + falling.length > 0; }
+  function askRestart() {
+    if (!hasProgress()) { restart(); return; }
+    askConfirm('Start over? All the rice on the table will be cleared.', 'Start over', restart);
+  }
+  window.addEventListener('popstate', () => {
+    if (leaving || !started) return;
+    if (!confirmEl.hidden) { history.pushState({ riceSort: true }, ''); return; }
+    askConfirm('Leave Rice Sort? Your table will be lost.', 'Leave',
+      () => { leaving = true; history.back(); },              // really go back
+      () => history.pushState({ riceSort: true }, ''));       // stay: put the guard step back
+  });
+  window.addEventListener('beforeunload', e => {
+    if (leaving || !hasProgress()) return;
+    e.preventDefault(); e.returnValue = ''; // the browser shows its own "Leave site?" box
+  });
+  // Mouse side buttons (3 = back, 4 = forward) would navigate away mid-game: swallow them.
+  for (const type of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'auxclick']) {
+    window.addEventListener(type, e => { if (e.button === 3 || e.button === 4) e.preventDefault(); });
   }
   function openIntro() {
     syncButtons({ clientX: 0, clientY: 0, buttons: 0 }); // lift any held chopstick
@@ -620,12 +667,16 @@
   startBtn.addEventListener('click', closeIntro);
   window.addEventListener('keydown', e => {
     if (e.key === 'Tab') { e.preventDefault(); perfEl.hidden = !perfEl.hidden; return; } // performance readout
+    if (!confirmEl.hidden) {             // Enter / Space press the focused button by themselves
+      if (e.key === 'Escape') closeConfirm(false);
+      return;
+    }
     if (!intro.hidden) {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); closeIntro(); }
       return;
     }
     if (e.key === 'h' || e.key === 'H') openIntro();
-    if (e.key === 'r' || e.key === 'R') restart();
+    if ((e.key === 'r' || e.key === 'R') && !e.repeat) askRestart();
     if (e.key === 'd' || e.key === 'D') showContact = !showContact;
     if (e.key === 'm' || e.key === 'M') showMute(RiceSound.toggleMute());
   });
@@ -652,7 +703,7 @@
     last = now;
     updateFps(now);
     const t0 = performance.now();
-    if (intro.hidden && !window.__rice.paused) step(dt); // frozen while the how-to-play screen is up
+    if (intro.hidden && confirmEl.hidden && !window.__rice.paused) step(dt); // frozen while a card is up
     const t1 = performance.now();
     ctx.setTransform(dpr, 0, 0, dprY, 0, 0);
     drawTable();

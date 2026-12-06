@@ -17,10 +17,19 @@
           font: 13px system-ui, sans-serif; color: rgba(232,226,212,0.6); pointer-events: none; }
 
   /* How-to-play screen, shown before the game and with H */
-  #intro { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  #intro, #confirm { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
            background: rgba(24,26,30,0.72); backdrop-filter: blur(3px);
            font: 15px/1.4 system-ui, sans-serif; color: #e8e2d4; }
-  #intro[hidden] { display: none; }
+  #intro[hidden], #confirm[hidden] { display: none; }
+  /* "Are you sure?" card for restart (R) and leaving the page (Back) */
+  #confirm .card p { margin: 0 0 18px; font-size: 17px; }
+  #confirm .row { display: flex; gap: 10px; }
+  #confirm button { flex: 1; padding: 11px; border: 0; border-radius: 10px; cursor: pointer;
+                    font: 700 16px system-ui, sans-serif; }
+  #confirmNo { background: #c79a63; color: #1f1a14; }
+  #confirmNo:hover { background: #d6aa73; }
+  #confirmYes { background: #454952; color: #e8e2d4; }
+  #confirmYes:hover { background: #555a64; }
   .card { background: #2a2d33; border-radius: 16px; padding: 24px 28px 22px; width: min(340px, 90vw);
           text-align: center; box-shadow: 0 18px 50px rgba(0,0,0,.45); }
   .card h1 { margin: 0 0 10px; font-size: 28px; letter-spacing: .5px; }
@@ -59,6 +68,16 @@
     </svg>
     <p class="map"><span class="l">Left button</span> → left chopstick<br><span class="r">Right button</span> → right chopstick</p>
     <button id="start" type="button">Start</button>
+  </div>
+</div>
+
+<div id="confirm" hidden>
+  <div class="card">
+    <p id="confirmText">Start over?</p>
+    <div class="row">
+      <button id="confirmNo" type="button">Keep playing</button>
+      <button id="confirmYes" type="button">Start over</button>
+    </div>
   </div>
 </div>
 <script src="js/sound.js"></script>
