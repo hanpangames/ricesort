@@ -5,9 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rice Sort — prototype</title>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #4a4d53;
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #2a2c30;
                user-select: none; -webkit-user-select: none; } /* clicking and dragging must not select the HUD text */
-  canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; touch-action: none; }
+  /* fixed 16:9 table, sized by game.js to fit the window and centered */
+  canvas { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: block;
+           cursor: crosshair; touch-action: none; box-shadow: 0 0 40px rgba(0,0,0,.45); }
   #hud { position: fixed; top: 12px; left: 0; right: 0; display: flex; justify-content: center;
          gap: 12px; font: 600 18px/1.2 system-ui, sans-serif; color: #e8e2d4; pointer-events: none; }
   #hud span { background: rgba(0,0,0,.35); padding: 6px 14px; border-radius: 8px; }

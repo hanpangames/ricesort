@@ -25,23 +25,22 @@
     stickAngle: 20 * Math.PI / 180, // fixed lean: left stick leans right (/), right stick leans left (\)
     lowerTime: 0.07,       // seconds to lower / raise
     returnTime: 0.08,      // time constant of the glide back to the rest spot after release
-    beltWidth: 26,         // conveyor strip along each side wall (px)
-    beltSpeed: 120,        // px/s the belts carry grains upward
-    beltPullZone: 50,      // just inside the belt, grains drift toward the wall onto it...
-    beltPull: 45,          // ...at this speed (px/s), so piles against the wall get carried off too
-    beltTop: 1 / 3,        // belts only run below this fraction of the screen height; the top third stays clear
   };
 
   const canvas = document.getElementById('c');
   const ctx = canvas.getContext('2d');
   const hudLeft = document.getElementById('remain');
   const hudSorted = document.getElementById('sorted');
-  let W = 0, H = 0, dpr = 1;
+  // The table is a fixed 1280 x 720 (16:9) area, scaled to fit the window, so every player
+  // gets the same room and the same grain sizes. All game coordinates are in these units.
+  const W = 1280, H = 720;
+  let dpr = 1;                 // canvas pixels per game unit (screen scale x device pixel ratio)
   let showContact = false;
 
   function resize() {
-    dpr = window.devicePixelRatio || 1;
-    W = window.innerWidth; H = window.innerHeight;
+    const scale = Math.min(window.innerWidth / W, window.innerHeight / H);
+    dpr = scale * (window.devicePixelRatio || 1);
+    canvas.style.width = `${W * scale}px`; canvas.style.height = `${H * scale}px`;
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
   }
   window.addEventListener('resize', resize);
@@ -59,7 +58,7 @@
     right: [244, 239, 226], rightShine: 'rgba(255,255,255,0.6)', // white rice
     label: '← Black', rightLabel: 'White →',
     labelColor: 'rgba(232,226,212,0.7)', rightLabelColor: 'rgba(244,239,226,0.85)',
-    bgEdge: '#3f4247', bgCenter: '#686c73', page: '#4a4d53',
+    bgEdge: '#3f4247', bgCenter: '#686c73', page: '#2a2c30', // page = around the table
     leftTint: 'rgba(0,0,0,0.14)', rightTint: 'rgba(244,239,226,0.05)',
     line: 'rgba(255,255,255,0.3)', grainShadow: 'rgba(0,0,0,0.3)',
   };
@@ -332,24 +331,6 @@
     }
   }
 
-  // Conveyor belts along the left and right walls: grains on them are carried up to the top
-  // corners, out of the way of the long chopsticks that hang down from the tip.
-
-  // Carry a grain without giving it momentum: the previous position moves too, so the
-  // velocity worked out at the end of the substep doesn't include this push.
-  function carry(g, dx, dy) { g.x += dx; g.y += dy; g.px += dx; g.py += dy; }
-
-  function applyBelts(h) {
-    const step = CFG.beltSpeed * h, pull = CFG.beltPull * h, top = H * CFG.beltTop;
-    const bw = CFG.beltWidth, reach = bw + CFG.beltPullZone;
-    for (const g of grains) {
-      if (g.y <= top) continue;
-      const d = Math.min(g.x, W - g.x);            // distance to the nearer side wall
-      if (d < bw) carry(g, 0, -Math.min(step, g.y - top));      // on the belt: ride up
-      else if (d < reach) carry(g, g.x < W / 2 ? -pull : pull, 0); // next to it: drift onto the belt
-    }
-  }
-
   function solveBounds() {
     const m = CFG.grainHalf + CFG.grainRad;
     for (const g of grains) {
@@ -401,7 +382,6 @@
         solveGrainPairs();
         for (const s of sticks) solveStick(s); // the sticks win over grain-grain pushes
       }
-      applyBelts(h);
       solveBounds();
       for (const g of grains) {
         g.vx = (g.x - g.px) / h * lin; g.vy = (g.y - g.py) / h * lin; g.va = (g.a - g.pa) / h * ang;
@@ -436,36 +416,6 @@
     ctx.fillText(pal.label, W / 2 - 18, 70);
     ctx.textAlign = 'left'; ctx.fillStyle = pal.rightLabelColor;
     ctx.fillText(pal.rightLabel, W / 2 + 18, 70);
-  }
-
-  function drawBelts(now) {
-    const w = CFG.beltWidth, top = H * CFG.beltTop - 8;
-    const gap = 22, off = (now / 1000 * CFG.beltSpeed) % gap; // arrows move at belt speed
-    for (const x0 of [0, W - w]) {
-      // pull zone: a faint fade toward the belt
-      const pz = CFG.beltPullZone, gx0 = x0 === 0 ? w : x0, gx1 = x0 === 0 ? w + pz : x0 - pz;
-      const fade = ctx.createLinearGradient(gx0, 0, gx1, 0);
-      fade.addColorStop(0, 'rgba(255,255,255,0.03)'); fade.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = fade;
-      ctx.fillRect(Math.min(gx0, gx1), top, pz, H - top);
-      ctx.fillStyle = 'rgba(255,255,255,0.045)';
-      ctx.fillRect(x0, top, w, H - top);
-      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      const edge = x0 === 0 ? w + 0.5 : x0 - 0.5;
-      ctx.moveTo(edge, top); ctx.lineTo(edge, H);
-      ctx.stroke();
-      // upward chevrons
-      ctx.strokeStyle = 'rgba(255,255,255,0.13)';
-      ctx.lineWidth = 2;
-      const cx = x0 + w / 2;
-      ctx.beginPath();
-      for (let y = H + gap - off; y > top + 6; y -= gap) {
-        ctx.moveTo(cx - 6, y + 4); ctx.lineTo(cx, y - 2); ctx.lineTo(cx + 6, y + 4);
-      }
-      ctx.stroke();
-    }
   }
 
   function grainColor(g) {
@@ -605,7 +555,7 @@
   const held = [false, false];
   function pointerPos(e) {
     const r = canvas.getBoundingClientRect();
-    return [e.clientX - r.left, e.clientY - r.top];
+    return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; // screen px -> game units
   }
   function syncButtons(e) {
     const [x, y] = pointerPos(e);
@@ -683,7 +633,6 @@
     if (intro.hidden && !window.__rice.paused) step(dt); // frozen while the how-to-play screen is up
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawTable();
-    drawBelts(now);
     drawGrains();
     // the one higher off the table is drawn on top
     for (const s of [...sticks].sort((a, b) => a.height - b.height)) drawStick(s);
