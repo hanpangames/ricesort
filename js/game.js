@@ -24,6 +24,11 @@
     stickAngle: 20 * Math.PI / 180, // fixed lean: left stick leans right (/), right stick leans left (\)
     lowerTime: 0.07,       // seconds to lower / raise
     returnTime: 0.08,      // time constant of the glide back to the rest spot after release
+    beltWidth: 26,         // conveyor strip along each side wall (px)
+    beltSpeed: 120,        // px/s the belts carry grains upward
+    beltPullZone: 50,      // just inside the belt, grains drift toward the wall onto it...
+    beltPull: 45,          // ...at this speed (px/s), so piles against the wall get carried off too
+    beltTop: 100,          // belts stop here; grains collect in the top corners below the HUD
   };
 
   const canvas = document.getElementById('c');
@@ -286,6 +291,19 @@
     }
   }
 
+  // Conveyor belts along the left and right walls: grains on them are carried up to the top
+  // corners, out of the way of the long chopsticks that hang down from the tip.
+  function applyBelts(h) {
+    const step = CFG.beltSpeed * h, pull = CFG.beltPull * h, top = CFG.beltTop;
+    const bw = CFG.beltWidth, reach = bw + CFG.beltPullZone;
+    for (const g of grains) {
+      if (g.y <= top) continue;
+      const d = Math.min(g.x, W - g.x);            // distance to the nearer side wall
+      if (d < bw) g.y = Math.max(top, g.y - step); // on the belt: ride up
+      else if (d < reach) g.x += g.x < W / 2 ? -pull : pull; // next to it: drift onto the belt
+    }
+  }
+
   function solveBounds() {
     const m = CFG.grainHalf + CFG.grainRad;
     for (const g of grains) {
@@ -330,6 +348,7 @@
       for (const s of sticks) solveStick(s);
       solveGrainPairs();
       for (const s of sticks) solveStick(s); // the sticks win over grain-grain pushes
+      applyBelts(h);
       solveBounds();
       for (const g of grains) {
         g.vx = (g.x - g.px) / h * lin; g.vy = (g.y - g.py) / h * lin; g.va = (g.a - g.pa) / h * ang;
@@ -359,6 +378,36 @@
     ctx.fillText('← 빨강', W / 2 - 18, 70);
     ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(240,234,220,0.6)';
     ctx.fillText('흰색 →', W / 2 + 18, 70);
+  }
+
+  function drawBelts(now) {
+    const w = CFG.beltWidth, top = CFG.beltTop - 8;
+    const gap = 22, off = (now / 1000 * CFG.beltSpeed) % gap; // arrows move at belt speed
+    for (const x0 of [0, W - w]) {
+      // pull zone: a faint fade toward the belt
+      const pz = CFG.beltPullZone, gx0 = x0 === 0 ? w : x0, gx1 = x0 === 0 ? w + pz : x0 - pz;
+      const fade = ctx.createLinearGradient(gx0, 0, gx1, 0);
+      fade.addColorStop(0, 'rgba(255,255,255,0.03)'); fade.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = fade;
+      ctx.fillRect(Math.min(gx0, gx1), top, pz, H - top);
+      ctx.fillStyle = 'rgba(255,255,255,0.045)';
+      ctx.fillRect(x0, top, w, H - top);
+      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      const edge = x0 === 0 ? w + 0.5 : x0 - 0.5;
+      ctx.moveTo(edge, top); ctx.lineTo(edge, H);
+      ctx.stroke();
+      // upward chevrons
+      ctx.strokeStyle = 'rgba(255,255,255,0.13)';
+      ctx.lineWidth = 2;
+      const cx = x0 + w / 2;
+      ctx.beginPath();
+      for (let y = H + gap - off; y > top + 6; y -= gap) {
+        ctx.moveTo(cx - 6, y + 4); ctx.lineTo(cx, y - 2); ctx.lineTo(cx + 6, y + 4);
+      }
+      ctx.stroke();
+    }
   }
 
   function grainColor(g) {
@@ -502,6 +551,7 @@
     if (!window.__rice.paused) step(dt);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawTable();
+    drawBelts(now);
     drawGrains();
     // the one higher off the table is drawn on top
     for (const s of [...sticks].sort((a, b) => a.height - b.height)) drawStick(s);
