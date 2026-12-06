@@ -28,6 +28,7 @@
     beltSpeed: 120,        // px/s the belts carry grains upward
     beltPullZone: 50,      // just inside the belt, grains drift toward the wall onto it...
     beltPull: 45,          // ...at this speed (px/s), so piles against the wall get carried off too
+    strayDrift: 90,        // px/s a grain in the wrong color's zone drifts back to the center line
     beltTop: 100,          // belts stop here; grains collect in the top corners below the HUD
   };
 
@@ -293,14 +294,29 @@
 
   // Conveyor belts along the left and right walls: grains on them are carried up to the top
   // corners, out of the way of the long chopsticks that hang down from the tip.
+  // A grain sitting in the other color's zone (its center past the line on the wrong side).
+  function isStray(g) { return g.color === RED ? g.x > W / 2 : g.x < W / 2; }
+
+  // Carry a grain without giving it momentum: the previous position moves too, so the
+  // velocity worked out at the end of the substep doesn't include this push.
+  function carry(g, dx, dy) { g.x += dx; g.y += dy; g.px += dx; g.py += dy; }
+
   function applyBelts(h) {
     const step = CFG.beltSpeed * h, pull = CFG.beltPull * h, top = CFG.beltTop;
-    const bw = CFG.beltWidth, reach = bw + CFG.beltPullZone;
+    const bw = CFG.beltWidth, reach = bw + CFG.beltPullZone, drift = CFG.strayDrift * h;
     for (const g of grains) {
+      if (isStray(g)) {
+        // Wrong zone: skip the belts and drift back until the grain touches the center line,
+        // where one small push with a chopstick sends it home.
+        const ext = Math.abs(Math.cos(g.a)) * CFG.grainHalf + CFG.grainRad;
+        const gap = Math.abs(g.x - W / 2) - ext;  // distance from the grain's body to the line
+        if (gap > 0) carry(g, (g.x > W / 2 ? -1 : 1) * Math.min(drift, gap), 0);
+        continue;
+      }
       if (g.y <= top) continue;
       const d = Math.min(g.x, W - g.x);            // distance to the nearer side wall
-      if (d < bw) g.y = Math.max(top, g.y - step); // on the belt: ride up
-      else if (d < reach) g.x += g.x < W / 2 ? -pull : pull; // next to it: drift onto the belt
+      if (d < bw) carry(g, 0, -Math.min(step, g.y - top));      // on the belt: ride up
+      else if (d < reach) carry(g, g.x < W / 2 ? -pull : pull, 0); // next to it: drift onto the belt
     }
   }
 
@@ -427,6 +443,14 @@
       capsulePath(g.x, g.y, g.a, L, r); ctx.fill();
       ctx.fillStyle = g.color === RED ? 'rgba(255,170,160,0.45)' : 'rgba(255,255,255,0.55)';
       capsulePath(g.x - 0.6, g.y - 0.7, g.a, L * 0.7, r * 0.35); ctx.fill();
+    }
+    // Grains in the wrong zone get a pulsing outline so they are easy to spot.
+    const pulse = 0.45 + 0.35 * Math.sin(performance.now() / 160);
+    ctx.strokeStyle = `rgba(255,214,90,${pulse})`;
+    ctx.lineWidth = 1.5;
+    for (const g of grains) {
+      if (!isStray(g)) continue;
+      capsulePath(g.x, g.y, g.a, L + 1.8, r + 1.8); ctx.stroke();
     }
   }
 
