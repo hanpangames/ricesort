@@ -33,7 +33,6 @@
 
   const canvas = document.getElementById('c');
   const ctx = canvas.getContext('2d');
-  const hudWave = document.getElementById('wave');
   const hudLeft = document.getElementById('remain');
   let W = 0, H = 0, dpr = 1;
   let showContact = false;
@@ -372,6 +371,11 @@
     const grad = ctx.createRadialGradient(W / 2, H / 2, 50, W / 2, H / 2, Math.max(W, H) * 0.7);
     grad.addColorStop(0, '#2b2f37'); grad.addColorStop(1, '#16181c');
     ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+    // Tint each half with the color that belongs there: red on the left, white on the right.
+    ctx.fillStyle = 'rgba(200,52,46,0.10)';
+    ctx.fillRect(0, 0, W / 2, H);
+    ctx.fillStyle = 'rgba(242,236,220,0.06)';
+    ctx.fillRect(W / 2, 0, W - W / 2, H);
     ctx.strokeStyle = 'rgba(232,226,212,0.18)';
     ctx.setLineDash([8, 10]); ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(W / 2, 60); ctx.lineTo(W / 2, H - 40); ctx.stroke();
@@ -511,7 +515,6 @@
   function updateHud() {
     let wrong = falling.length;
     for (const g of grains) if (!onCorrectSide(g)) wrong++;
-    hudWave.textContent = `웨이브 ${wave}`;
     hudLeft.textContent = wrong ? `남은 쌀알 ${wrong}` : '분리 완료!';
   }
 
