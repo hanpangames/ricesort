@@ -1,4 +1,4 @@
-// Rice Sort prototype: two chopsticks pushing red and white rice grains apart, top-down view.
+// Rice Sort: two chopsticks pushing black and white rice grains apart, top-down view.
 // Physics: small position-based solver. Grains are capsules, chopsticks are tapered rods.
 (() => {
   'use strict';
@@ -100,12 +100,14 @@
   }
 
   function updateFalling(dt) {
+    let landed = 0;
     for (let i = falling.length - 1; i >= 0; i--) {
       const g = falling[i];
       if (g.delay > 0) { g.delay -= dt; continue; }
       g.vz += CFG.gravity * dt; g.z -= g.vz * dt;
-      if (g.z <= 0) { g.z = 0; falling.splice(i, 1); grains.push(g); }
+      if (g.z <= 0) { g.z = 0; falling.splice(i, 1); grains.push(g); landed++; }
     }
+    RiceSound.landed(landed);
   }
 
   // A grain is sorted when its whole body is on its color's side of the center line.
@@ -120,7 +122,7 @@
     for (const g of grains) if (!onCorrectSide(g)) wrong++;
     if (wrong === 0) {
       sortedTime += dt;
-      if (sortedTime >= CFG.sortedHold) nextWave();
+      if (sortedTime >= CFG.sortedHold) { RiceSound.chime(); nextWave(); }
     } else sortedTime = 0;
   }
 
@@ -352,7 +354,9 @@
     const dh = dt / CFG.lowerTime;
     for (const s of sticks) {
       const target = s.down ? 0 : 1;
+      const was = touching(s);
       s.height = target < s.height ? Math.max(target, s.height - dh) : Math.min(target, s.height + dh);
+      if (!was && touching(s)) RiceSound.tap(); // the chopstick just reached the table
     }
     updateFalling(dt);
     // Released sticks glide back to their rest spot once they are off the table (so they push nothing).
@@ -397,6 +401,13 @@
         if (g.va > 25) g.va = 25; else if (g.va < -25) g.va = -25;
       }
     }
+    // Rustle as loud as the grains are busy: total speed of the grains that are really moving.
+    let energy = 0;
+    for (const g of grains) {
+      const sp = Math.abs(g.vx) + Math.abs(g.vy);
+      if (sp > 20) energy += sp;
+    }
+    RiceSound.rustle(energy, dt);
     updateWave(dt);
   }
 
@@ -596,11 +607,13 @@
   const startBtn = document.getElementById('start');
   let started = false;
   function closeIntro() {
+    RiceSound.init(); // audio may only start from a click or key press
     intro.hidden = true;
     if (!started) { started = true; restart(); }
   }
   function openIntro() {
     syncButtons({ clientX: 0, clientY: 0, buttons: 0 }); // lift any held chopstick
+    RiceSound.rustle(0, 0); // hush the hiss while paused
     startBtn.textContent = started ? 'Resume' : 'Start';
     intro.hidden = false;
     startBtn.focus();
@@ -615,7 +628,11 @@
     if (e.key === 'h' || e.key === 'H') openIntro();
     if (e.key === 'r' || e.key === 'R') restart();
     if (e.key === 'd' || e.key === 'D') showContact = !showContact;
+    if (e.key === 'm' || e.key === 'M') showMute(RiceSound.toggleMute());
   });
+  const muteEl = document.getElementById('mute');
+  function showMute(muted) { muteEl.textContent = muted ? 'M: sound on' : 'M: mute'; }
+  showMute(RiceSound.muted);
 
   // ---------- performance readout (Tab) ----------
   // Frame rate, physics and drawing time per frame, and grain count, for checking slower PCs.
