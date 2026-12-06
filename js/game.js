@@ -21,11 +21,9 @@
     stickLength: 560,      // the whole chopstick touches the table when lowered
     stickTipHalf: 3.2,     // half width at the tip (drawn and collision)
     stickEndHalf: 9,       // half width at the back end
-    stickAngle: 18 * Math.PI / 180, // 0 = rod goes straight down from the tip; + leans to the right
+    stickAngle: 0,         // wheel angle at start. 0 = rod goes straight down from the tip; + leans to the right
     lowerTime: 0.07,       // seconds to lower / raise
-    tiltPerSpeed: 0.00035, // lean (rad) per px/s of sideways movement: moving right swings the back end right
-    maxTilt: 0.3,          // at most about 17 degrees of lean
-    tiltSmooth: 0.1,       // seconds; smooths the speed so the lean eases in and out
+    maxTilt: 0.35,         // lean at the screen edge (about 20 deg): further right leans right, further left leans left
   };
 
   const canvas = document.getElementById('c');
@@ -207,8 +205,7 @@
     x: W / 2, y: H * 0.25,      // tip (= pointer)
     tx: W / 2, ty: H * 0.25,    // pointer target this frame
     angle: CFG.stickAngle, ta: CFG.stickAngle, // current / target angle
-    base: CFG.stickAngle,       // angle set with the wheel; the lean from movement is added on top
-    vx: 0,                      // smoothed sideways speed (px/s)
+    base: CFG.stickAngle,       // angle set with the wheel; the lean from position is added on top
     down: false, height: 1,     // 1 = raised, 0 = touching the table
   };
   function stickDir() { return [Math.sin(stick.angle), Math.cos(stick.angle)]; }
@@ -296,10 +293,9 @@
     updateFalling(dt);
 
     // More substeps when the stick moves far this frame, so each sweep step stays under ~3px.
-    // Lean with sideways movement, like a held chopstick dragging behind the hand.
-    const rawVx = (stick.tx - stick.x) / dt;
-    stick.vx += (rawVx - stick.vx) * (1 - Math.exp(-dt / CFG.tiltSmooth));
-    const tilt = Math.max(-CFG.maxTilt, Math.min(CFG.maxTilt, stick.vx * CFG.tiltPerSpeed));
+    // Lean by where the tip is: further right leans the back end right, further left leans it left.
+    const u = Math.max(-1, Math.min(1, (stick.tx - W / 2) / (W / 2)));
+    const tilt = u * CFG.maxTilt;
     stick.ta = stick.base + tilt;
 
     const sx0 = stick.x, sy0 = stick.y, a0 = stick.angle;
