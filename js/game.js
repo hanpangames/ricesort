@@ -9,6 +9,7 @@
     grainRad: 3.5,         // capsule radius -> grain is 18 x 7 px
     pileRadius: 95,
     substeps: 8,
+    maxSubsteps: 64,
     friction: 20,          // table friction: velocity decays as exp(-friction * t)
     maxSpeed: 450,         // px/s cap so a fast flick nudges grains instead of flinging them
     angFriction: 16,
@@ -123,30 +124,66 @@
   const stick = {
     x: W / 2, y: H * 0.25,      // tip (= pointer)
     tx: W / 2, ty: H * 0.25,    // pointer target this frame
-    angle: CFG.stickAngle,
+    angle: CFG.stickAngle, ta: CFG.stickAngle, // current / target angle
     down: false, height: 1,     // 1 = raised, 0 = touching the table
   };
   function stickDir() { return [Math.sin(stick.angle), Math.cos(stick.angle)]; }
   function touching() { return stick.height < 0.15; }
 
+  // Which side of the chopstick each grain is on, taken before the stick moves this substep.
+  // A grain is always pushed back to that side, so a fast sweep can never pass through it.
+  let sides = new Int8Array(0);
+  function recordSides() {
+    if (sides.length !== grains.length) sides = new Int8Array(grains.length);
+    const [dx, dy] = stickDir();
+    const reach = CFG.stickContact + CFG.grainHalf + CFG.stickRad + CFG.grainRad;
+    const on = touching();
+    for (let i = 0; i < grains.length; i++) {
+      const g = grains[i], ox = g.x - stick.x, oy = g.y - stick.y;
+      const t = ox * dx + oy * dy;
+      if (!on || t < -reach * 0.2 || t > reach) { sides[i] = 0; continue; }
+      sides[i] = ox * -dy + oy * dx >= 0 ? 1 : -1; // sign of the distance from the stick line
+    }
+  }
+
   function solveStick() {
     if (!touching()) return;
     const [dx, dy] = stickDir();
+    const px = -dy, py = dx;                   // perpendicular of the stick
     const ax = stick.x, ay = stick.y, bx = ax + dx * CFG.stickContact, by = ay + dy * CFG.stickContact;
     const R = CFG.stickRad + CFG.grainRad;
     const reach = CFG.stickContact + CFG.grainHalf + R;
-    for (const g of grains) {
+    for (let i = 0; i < grains.length; i++) {
+      const g = grains[i];
       const ox = g.x - ax, oy = g.y - ay;
       if (ox * ox + oy * oy > reach * reach) continue;
       const e = ends(g);
+      const t = ox * dx + oy * dy;
+      const s = sides[i];
+      if (s !== 0 && t >= -CFG.grainHalf && t <= CFG.stickContact + CFG.grainHalf) {
+        // Along the stick's body: keep both grain ends at least R away on the remembered side.
+        const o1 = s * ((e[0] - ax) * px + (e[1] - ay) * py);
+        const o2 = s * ((e[2] - ax) * px + (e[3] - ay) * py);
+        const lo = Math.min(o1, o2);
+        if (lo >= R) continue;
+        const qx = o1 < o2 ? e[0] : e[2], qy = o1 < o2 ? e[1] : e[3];
+        const nx = s * px, ny = s * py;
+        if (lo < CFG.grainRad) {
+          // Deep overlap: slide straight out. A big spin here could swing the other end across the stick.
+          g.x += nx * (R - lo); g.y += ny * (R - lo);
+        } else {
+          applyCorrection(g, nx, ny, qx, qy, (R - lo) / wOf(g, nx, ny, qx, qy));
+        }
+        continue;
+      }
+      // Near the tip: plain capsule contact, so a grain can slip around the end.
       closestSegSeg(ax, ay, bx, by, e[0], e[1], e[2], e[3]);
       let nx = cp.x2 - cp.x1, ny = cp.y2 - cp.y1;
       let d = Math.hypot(nx, ny);
       if (d >= R) continue;
-      if (d < 1e-6) { nx = dy; ny = -dx; d = 0; } else { nx /= d; ny /= d; }
+      if (d < 1e-6) { nx = px; ny = py; d = 0; } else { nx /= d; ny /= d; }
       const qx = cp.x2 - nx * CFG.grainRad, qy = cp.y2 - ny * CFG.grainRad; // point on the grain's surface
-      const lambda = (R - d) / wOf(g, nx, ny, qx, qy); // stick is kinematic (infinite mass)
-      applyCorrection(g, nx, ny, qx, qy, lambda);
+      applyCorrection(g, nx, ny, qx, qy, (R - d) / wOf(g, nx, ny, qx, qy)); // stick is kinematic
     }
   }
 
@@ -162,14 +199,18 @@
   function step(dt) {
     const target = stick.down ? 0 : 1;
     const dh = dt / CFG.lowerTime;
-    stick.height = target < stick.height ? Math.max(0, stick.height - dh) : Math.min(1, stick.height + dh);
+    stick.height = target < stick.height ? Math.max(target, stick.height - dh) : Math.min(target, stick.height + dh);
 
-    const S = CFG.substeps, h = dt / S;
-    const sx0 = stick.x, sy0 = stick.y;
+    // More substeps when the stick moves far this frame, so each sweep step stays under ~3px.
+    const sx0 = stick.x, sy0 = stick.y, a0 = stick.angle;
+    const travel = Math.hypot(stick.tx - sx0, stick.ty - sy0) + Math.abs(stick.ta - a0) * CFG.stickContact;
+    const S = Math.min(CFG.maxSubsteps, Math.max(CFG.substeps, Math.ceil(travel / 3))), h = dt / S;
     const lin = Math.exp(-CFG.friction * h), ang = Math.exp(-CFG.angFriction * h);
     for (let k = 1; k <= S; k++) {
+      recordSides();
       stick.x = sx0 + (stick.tx - sx0) * k / S; // sweep the stick through the substeps
       stick.y = sy0 + (stick.ty - sy0) * k / S;
+      stick.angle = a0 + (stick.ta - a0) * k / S;
       for (const g of grains) {
         g.px = g.x; g.py = g.y; g.pa = g.a;
         g.x += g.vx * h; g.y += g.vy * h; g.a += g.va * h;
@@ -286,7 +327,7 @@
   canvas.addEventListener('pointercancel', release);
   canvas.addEventListener('wheel', e => {
     e.preventDefault();
-    stick.angle = Math.max(-1.2, Math.min(1.2, stick.angle + Math.sign(e.deltaY) * 0.08));
+    stick.ta = Math.max(-1.2, Math.min(1.2, stick.ta + Math.sign(e.deltaY) * 0.08));
   }, { passive: false });
   window.addEventListener('keydown', e => {
     if (e.key === 'r' || e.key === 'R') spawnPile();
@@ -298,7 +339,7 @@
   function frame(now) {
     const dt = Math.min(1 / 30, (now - last) / 1000);
     last = now;
-    step(dt);
+    if (!window.__rice.paused) step(dt);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawTable();
     drawGrains();
@@ -308,6 +349,6 @@
   }
   spawnPile();
   stick.x = stick.tx = W / 2; stick.y = stick.ty = H * 0.2;
-  window.__rice = { grains, stick, CFG }; // for debugging in the console
+  window.__rice = { grains, stick, CFG, step, spawnPile, paused: false }; // for debugging in the console
   requestAnimationFrame(frame);
 })();
