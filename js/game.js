@@ -66,8 +66,8 @@
 
   let wave = 0, sortedTime = 0;
 
-  function dropWave(count) {
-    const cx = W / 2, cy = Math.max(110, H * 0.28);
+  function dropWave(count, cy = Math.max(110, H * 0.28)) {
+    const cx = W / 2;
     const spread = CFG.pileSpread * Math.sqrt(count);
     const reds = Math.round(count * (0.4 + Math.random() * 0.2));
     for (let i = 0; i < count; i++) {
@@ -652,11 +652,34 @@
     if (e.key === 'd' || e.key === 'D') showContact = !showContact;
   });
 
+  // ---------- test panel (?test in the URL) ----------
+  // Drops 1000 grains in the middle and shows the frame rate, for stress-testing on other PCs.
+  const testMode = new URLSearchParams(location.search).has('test');
+  const testPanel = document.getElementById('test'), fpsEl = document.getElementById('fps');
+  let fpsFrames = 0, fpsSince = performance.now();
+  if (testMode) {
+    testPanel.hidden = false;
+    document.getElementById('test1000').addEventListener('click', e => {
+      if (!started) closeIntro();
+      dropWave(1000, H / 2); // the middle of the screen
+      e.currentTarget.blur(); // so Space / Enter don't press it again
+    });
+  }
+  function updateFps(now) {
+    if (!testMode) return;
+    fpsFrames++;
+    if (now - fpsSince >= 500) {
+      fpsEl.textContent = `${Math.round(fpsFrames * 1000 / (now - fpsSince))} fps · ${grains.length + falling.length} grains`;
+      fpsFrames = 0; fpsSince = now;
+    }
+  }
+
   // ---------- loop ----------
   let last = performance.now();
   function frame(now) {
     const dt = Math.min(1 / 30, (now - last) / 1000);
     last = now;
+    updateFps(now);
     if (intro.hidden && !window.__rice.paused) step(dt); // frozen while the how-to-play screen is up
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawTable();
