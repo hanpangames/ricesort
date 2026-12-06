@@ -23,6 +23,9 @@
     stickEndHalf: 9,       // half width at the back end
     stickAngle: 18 * Math.PI / 180, // 0 = rod goes straight down from the tip; + leans to the right
     lowerTime: 0.07,       // seconds to lower / raise
+    tiltPerSpeed: 0.00035, // lean (rad) per px/s of sideways movement: moving right swings the back end right
+    maxTilt: 0.3,          // at most about 17 degrees of lean
+    tiltSmooth: 0.1,       // seconds; smooths the speed so the lean eases in and out
   };
 
   const canvas = document.getElementById('c');
@@ -204,6 +207,8 @@
     x: W / 2, y: H * 0.25,      // tip (= pointer)
     tx: W / 2, ty: H * 0.25,    // pointer target this frame
     angle: CFG.stickAngle, ta: CFG.stickAngle, // current / target angle
+    base: CFG.stickAngle,       // angle set with the wheel; the lean from movement is added on top
+    vx: 0,                      // smoothed sideways speed (px/s)
     down: false, height: 1,     // 1 = raised, 0 = touching the table
   };
   function stickDir() { return [Math.sin(stick.angle), Math.cos(stick.angle)]; }
@@ -284,12 +289,19 @@
 
   // ---------- simulation step ----------
   function step(dt) {
+    if (!(dt > 0)) return;
     const target = stick.down ? 0 : 1;
     const dh = dt / CFG.lowerTime;
     stick.height = target < stick.height ? Math.max(target, stick.height - dh) : Math.min(target, stick.height + dh);
     updateFalling(dt);
 
     // More substeps when the stick moves far this frame, so each sweep step stays under ~3px.
+    // Lean with sideways movement, like a held chopstick dragging behind the hand.
+    const rawVx = (stick.tx - stick.x) / dt;
+    stick.vx += (rawVx - stick.vx) * (1 - Math.exp(-dt / CFG.tiltSmooth));
+    const tilt = Math.max(-CFG.maxTilt, Math.min(CFG.maxTilt, stick.vx * CFG.tiltPerSpeed));
+    stick.ta = stick.base + tilt;
+
     const sx0 = stick.x, sy0 = stick.y, a0 = stick.angle;
     const travel = Math.hypot(stick.tx - sx0, stick.ty - sy0) + Math.abs(stick.ta - a0) * CFG.stickLength;
     const S = Math.min(CFG.maxSubsteps, Math.max(CFG.substeps, Math.ceil(travel / 3))), h = dt / S;
@@ -452,7 +464,7 @@
   canvas.addEventListener('pointercancel', release);
   canvas.addEventListener('wheel', e => {
     e.preventDefault();
-    stick.ta = Math.max(-1.2, Math.min(1.2, stick.ta + Math.sign(e.deltaY) * 0.08));
+    stick.base = Math.max(-1.2, Math.min(1.2, stick.base + Math.sign(e.deltaY) * 0.08));
   }, { passive: false });
   window.addEventListener('keydown', e => {
     if (e.key === 'r' || e.key === 'R') restart();
