@@ -471,9 +471,7 @@
     const a = ((g.a % Math.PI) + Math.PI) % Math.PI;
     return Math.round(a / Math.PI * SPR_ANGLES) % SPR_ANGLES;
   }
-  let vectorGrains = false; // test mode can switch to plain vector drawing to compare
   function drawGrains() {
-    if (vectorGrains) return drawGrainsVector();
     if (spritesKey !== `${dpr}`) buildSprites();
     const P = sprPx, D = sprUnits, h = D / 2;
     for (const g of grains) { // all shadows first, so no shadow falls on top of a grain
@@ -482,17 +480,6 @@
     for (const g of grains) {
       const k = Math.min(SPR_SHADES - 1, Math.floor((g.shade - 0.88) / 0.12 * SPR_SHADES));
       ctx.drawImage(sprites, spriteCol(g) * P, (1 + g.color * SPR_SHADES + k) * P, P, P, g.x - h, g.y - h, D, D);
-    }
-  }
-  function drawGrainsVector() {
-    const L = CFG.grainHalf, r = CFG.grainRad;
-    ctx.fillStyle = pal.grainShadow;
-    for (const g of grains) { capsulePath(g.x + 0.9, g.y + 1.3, g.a, L, r); ctx.fill(); }
-    for (const g of grains) {
-      ctx.fillStyle = grainColor(g);
-      capsulePath(g.x, g.y, g.a, L, r); ctx.fill();
-      ctx.fillStyle = g.color === LEFT ? pal.leftShine : pal.rightShine;
-      capsulePath(g.x - 0.6, g.y - 0.7, g.a, L * 0.7, r * 0.35); ctx.fill();
     }
   }
 
@@ -620,6 +607,7 @@
   }
   startBtn.addEventListener('click', closeIntro);
   window.addEventListener('keydown', e => {
+    if (e.key === 'Tab') { e.preventDefault(); perfEl.hidden = !perfEl.hidden; return; } // performance readout
     if (!intro.hidden) {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); closeIntro(); }
       return;
@@ -629,29 +617,14 @@
     if (e.key === 'd' || e.key === 'D') showContact = !showContact;
   });
 
-  // ---------- test panel (?test in the URL) ----------
-  // Drops 1000 grains in the middle and shows the frame rate, for stress-testing on other PCs.
-  const testMode = new URLSearchParams(location.search).has('test');
-  const testPanel = document.getElementById('test'), fpsEl = document.getElementById('fps');
+  // ---------- performance readout (Tab) ----------
+  // Frame rate, physics and drawing time per frame, and grain count, for checking slower PCs.
+  const perfEl = document.getElementById('perf');
   let fpsFrames = 0, fpsSince = performance.now(), physMs = 0, drawMs = 0;
-  if (testMode) {
-    testPanel.hidden = false;
-    document.getElementById('test1000').addEventListener('click', e => {
-      if (!started) closeIntro();
-      dropWave(1000, H / 2); // the middle of the screen
-      e.currentTarget.blur(); // so Space / Enter don't press it again
-    });
-    document.getElementById('testDraw').addEventListener('click', e => {
-      vectorGrains = !vectorGrains;
-      e.currentTarget.textContent = `Draw: ${vectorGrains ? 'vector' : 'sprite'}`;
-      e.currentTarget.blur();
-    });
-  }
   function updateFps(now) {
-    if (!testMode) return;
     fpsFrames++;
     if (now - fpsSince >= 500) {
-      fpsEl.textContent = `${Math.round(fpsFrames * 1000 / (now - fpsSince))} fps · physics ${(physMs / fpsFrames).toFixed(1)} ms · draw ${(drawMs / fpsFrames).toFixed(1)} ms · ${grains.length + falling.length} grains`;
+      if (!perfEl.hidden) perfEl.textContent = `${Math.round(fpsFrames * 1000 / (now - fpsSince))} fps · physics ${(physMs / fpsFrames).toFixed(1)} ms · draw ${(drawMs / fpsFrames).toFixed(1)} ms · ${grains.length + falling.length} grains`;
       fpsFrames = 0; fpsSince = now; physMs = 0; drawMs = 0;
     }
   }
@@ -672,7 +645,7 @@
     for (const s of [...sticks].sort((a, b) => a.height - b.height)) drawStick(s);
     drawFalling();
     updateHud();
-    physMs += t1 - t0; drawMs += performance.now() - t1; // shown in test mode
+    physMs += t1 - t0; drawMs += performance.now() - t1; // shown with Tab
     requestAnimationFrame(frame);
   }
   document.body.style.background = pal.page;
