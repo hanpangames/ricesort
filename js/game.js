@@ -25,7 +25,7 @@
     stickAngle: 20 * Math.PI / 180, // fixed lean: left stick leans right (/), right stick leans left (\)
     lowerTime: 0.07,       // seconds to lower / raise
     returnTime: 0.08,      // time constant of the glide back to the rest spot after release
-    maxLean: 40 * Math.PI / 180, // mobile: the trailing chopstick never leans further than this
+    maxLean: 30 * Math.PI / 180, // mobile: the trailing chopstick never leans further than this
   };
 
   // Mobile version: one chopstick driven by touch (or the mouse, with ?mobile in the URL).
