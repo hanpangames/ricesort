@@ -13,9 +13,9 @@
     friction: 20,          // table friction: velocity decays as exp(-friction * t)
     maxSpeed: 450,         // px/s cap so a fast flick nudges grains instead of flinging them
     angFriction: 16,
-    stickRad: 5,           // contact capsule radius of the chopstick
-    stickContact: 110,     // length from the tip that touches the table when lowered
-    stickLength: 560,      // drawn length
+    stickLength: 560,      // the whole chopstick touches the table when lowered
+    stickTipHalf: 3.2,     // half width at the tip (drawn and collision)
+    stickEndHalf: 9,       // half width at the back end
     stickAngle: 18 * Math.PI / 180, // 0 = rod goes straight down from the tip; + leans to the right
     lowerTime: 0.07,       // seconds to lower / raise
   };
@@ -136,7 +136,7 @@
   function recordSides() {
     if (sides.length !== grains.length) sides = new Int8Array(grains.length);
     const [dx, dy] = stickDir();
-    const reach = CFG.stickContact + CFG.grainHalf + CFG.stickRad + CFG.grainRad;
+    const reach = CFG.stickLength + CFG.grainHalf + CFG.stickEndHalf + CFG.grainRad;
     const on = touching();
     for (let i = 0; i < grains.length; i++) {
       const g = grains[i], ox = g.x - stick.x, oy = g.y - stick.y;
@@ -146,13 +146,19 @@
     }
   }
 
+  function stickHalf(t) { // half width of the chopstick at distance t from the tip
+    const u = t <= 0 ? 0 : t >= CFG.stickLength ? 1 : t / CFG.stickLength;
+    return CFG.stickTipHalf + (CFG.stickEndHalf - CFG.stickTipHalf) * u;
+  }
+
   function solveStick() {
     if (!touching()) return;
     const [dx, dy] = stickDir();
     const px = -dy, py = dx;                   // perpendicular of the stick
-    const ax = stick.x, ay = stick.y, bx = ax + dx * CFG.stickContact, by = ay + dy * CFG.stickContact;
-    const R = CFG.stickRad + CFG.grainRad;
-    const reach = CFG.stickContact + CFG.grainHalf + R;
+    const len = CFG.stickLength;
+    const ax = stick.x, ay = stick.y, bx = ax + dx * len, by = ay + dy * len;
+    const Rtip = CFG.stickTipHalf + CFG.grainRad;
+    const reach = len + CFG.grainHalf + CFG.stickEndHalf + CFG.grainRad;
     for (let i = 0; i < grains.length; i++) {
       const g = grains[i];
       const ox = g.x - ax, oy = g.y - ay;
@@ -160,19 +166,21 @@
       const e = ends(g);
       const t = ox * dx + oy * dy;
       const s = sides[i];
-      if (s !== 0 && t >= -CFG.grainHalf && t <= CFG.stickContact + CFG.grainHalf) {
-        // Along the stick's body: keep both grain ends at least R away on the remembered side.
+      if (s !== 0 && t >= -CFG.grainHalf && t <= len + CFG.grainHalf) {
+        // Along the stick's body: keep both grain ends clear of the (tapered) stick on the remembered side.
         const o1 = s * ((e[0] - ax) * px + (e[1] - ay) * py);
         const o2 = s * ((e[2] - ax) * px + (e[3] - ay) * py);
-        const lo = Math.min(o1, o2);
-        if (lo >= R) continue;
-        const qx = o1 < o2 ? e[0] : e[2], qy = o1 < o2 ? e[1] : e[3];
+        const need1 = CFG.grainRad + stickHalf((e[0] - ax) * dx + (e[1] - ay) * dy) - o1;
+        const need2 = CFG.grainRad + stickHalf((e[2] - ax) * dx + (e[3] - ay) * dy) - o2;
+        const first = need1 >= need2, need = first ? need1 : need2;
+        if (need <= 0) continue;
+        const qx = first ? e[0] : e[2], qy = first ? e[1] : e[3];
         const nx = s * px, ny = s * py;
-        if (lo < CFG.grainRad) {
+        if ((first ? o1 : o2) < CFG.grainRad) {
           // Deep overlap: slide straight out. A big spin here could swing the other end across the stick.
-          g.x += nx * (R - lo); g.y += ny * (R - lo);
+          g.x += nx * need; g.y += ny * need;
         } else {
-          applyCorrection(g, nx, ny, qx, qy, (R - lo) / wOf(g, nx, ny, qx, qy));
+          applyCorrection(g, nx, ny, qx, qy, need / wOf(g, nx, ny, qx, qy));
         }
         continue;
       }
@@ -180,10 +188,10 @@
       closestSegSeg(ax, ay, bx, by, e[0], e[1], e[2], e[3]);
       let nx = cp.x2 - cp.x1, ny = cp.y2 - cp.y1;
       let d = Math.hypot(nx, ny);
-      if (d >= R) continue;
+      if (d >= Rtip) continue;
       if (d < 1e-6) { nx = px; ny = py; d = 0; } else { nx /= d; ny /= d; }
       const qx = cp.x2 - nx * CFG.grainRad, qy = cp.y2 - ny * CFG.grainRad; // point on the grain's surface
-      applyCorrection(g, nx, ny, qx, qy, (R - d) / wOf(g, nx, ny, qx, qy)); // stick is kinematic
+      applyCorrection(g, nx, ny, qx, qy, (Rtip - d) / wOf(g, nx, ny, qx, qy)); // stick is kinematic
     }
   }
 
@@ -203,7 +211,7 @@
 
     // More substeps when the stick moves far this frame, so each sweep step stays under ~3px.
     const sx0 = stick.x, sy0 = stick.y, a0 = stick.angle;
-    const travel = Math.hypot(stick.tx - sx0, stick.ty - sy0) + Math.abs(stick.ta - a0) * CFG.stickContact;
+    const travel = Math.hypot(stick.tx - sx0, stick.ty - sy0) + Math.abs(stick.ta - a0) * CFG.stickLength;
     const S = Math.min(CFG.maxSubsteps, Math.max(CFG.substeps, Math.ceil(travel / 3))), h = dt / S;
     const lin = Math.exp(-CFG.friction * h), ang = Math.exp(-CFG.angFriction * h);
     for (let k = 1; k <= S; k++) {
@@ -262,7 +270,7 @@
   function drawStick() {
     const [dx, dy] = stickDir();
     const px = -dy, py = dx; // perpendicular
-    const len = CFG.stickLength, w0 = 3.2, w1 = 9;
+    const len = CFG.stickLength, w0 = CFG.stickTipHalf, w1 = CFG.stickEndHalf;
     const lift = stick.height; // 0..1
     const tipX = stick.x, tipY = stick.y;
     const poly = (ox, oy) => {
@@ -295,13 +303,17 @@
     ctx.closePath(); ctx.fill();
 
     if (showContact) {
-      ctx.strokeStyle = touching() ? 'rgba(255,90,90,0.9)' : 'rgba(120,200,255,0.7)';
+      // where a grain's centerline can't go: the stick shape grown by the grain radius
+      const r = CFG.grainRad, a = w0 + r, b = w1 + r;
+      ctx.strokeStyle = touching() ? 'rgba(255,90,90,0.85)' : 'rgba(120,200,255,0.6)';
       ctx.lineWidth = 1;
-      ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(tipX, tipY);
-      ctx.lineTo(tipX + dx * CFG.stickContact, tipY + dy * CFG.stickContact);
-      ctx.lineWidth = CFG.stickRad * 2; ctx.globalAlpha = 0.35; ctx.stroke();
-      ctx.globalAlpha = 1; ctx.lineCap = 'butt';
+      ctx.beginPath();
+      ctx.moveTo(tipX + px * a, tipY + py * a);
+      ctx.lineTo(tipX + dx * len + px * b, tipY + dy * len + py * b);
+      ctx.moveTo(tipX + dx * len - px * b, tipY + dy * len - py * b);
+      ctx.lineTo(tipX - px * a, tipY - py * a);
+      ctx.stroke();
+      ctx.beginPath(); ctx.arc(tipX, tipY, a, 0, Math.PI * 2); ctx.stroke();
     }
   }
 
