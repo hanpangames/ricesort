@@ -34,6 +34,7 @@
   const canvas = document.getElementById('c');
   const ctx = canvas.getContext('2d');
   const hudLeft = document.getElementById('remain');
+  const hudSorted = document.getElementById('sorted');
   let W = 0, H = 0, dpr = 1;
   let showContact = false;
 
@@ -524,7 +525,8 @@
   function updateHud() {
     let wrong = falling.length;
     for (const g of grains) if (!onCorrectSide(g)) wrong++;
-    hudLeft.textContent = wrong ? `Remaining ${wrong}` : 'Sorted!';
+    hudSorted.textContent = `Sorted ${grains.length + falling.length - wrong}`;
+    hudLeft.textContent = wrong || !grains.length ? `Remaining ${wrong}` : 'All sorted!';
   }
 
   // ---------- input ----------
@@ -555,7 +557,27 @@
   canvas.addEventListener('pointerup', syncButtons);
   canvas.addEventListener('pointercancel', e => syncButtons({ clientX: e.clientX, clientY: e.clientY, buttons: 0 }));
   canvas.addEventListener('contextmenu', e => e.preventDefault()); // right button drives a chopstick
+  // How-to-play screen: shown at load; Start (or Enter) begins the game, H brings it back (paused).
+  const intro = document.getElementById('intro');
+  const startBtn = document.getElementById('start');
+  let started = false;
+  function closeIntro() {
+    intro.hidden = true;
+    if (!started) { started = true; restart(); }
+  }
+  function openIntro() {
+    syncButtons({ clientX: 0, clientY: 0, buttons: 0 }); // lift any held chopstick
+    startBtn.textContent = started ? 'Resume' : 'Start';
+    intro.hidden = false;
+    startBtn.focus();
+  }
+  startBtn.addEventListener('click', closeIntro);
   window.addEventListener('keydown', e => {
+    if (!intro.hidden) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); closeIntro(); }
+      return;
+    }
+    if (e.key === 'h' || e.key === 'H') openIntro();
     if (e.key === 'r' || e.key === 'R') restart();
     if (e.key === 'd' || e.key === 'D') showContact = !showContact;
   });
@@ -565,7 +587,7 @@
   function frame(now) {
     const dt = Math.min(1 / 30, (now - last) / 1000);
     last = now;
-    if (!window.__rice.paused) step(dt);
+    if (intro.hidden && !window.__rice.paused) step(dt); // frozen while the how-to-play screen is up
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawTable();
     drawBelts(now);
@@ -577,7 +599,7 @@
     requestAnimationFrame(frame);
   }
   document.body.style.background = pal.page;
-  restart();
-  window.__rice = { grains, falling, sticks, CFG, step, restart, nextWave, onCorrectSide, get wave() { return wave; }, paused: false }; // for debugging in the console
+  startBtn.focus();
+  window.__rice = { grains, falling, sticks, CFG, step, restart, nextWave, onCorrectSide, closeIntro, openIntro, get wave() { return wave; }, paused: false }; // for debugging in the console
   requestAnimationFrame(frame);
 })();
