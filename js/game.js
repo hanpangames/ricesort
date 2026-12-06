@@ -23,6 +23,7 @@
     stickEndHalf: 9,       // half width at the back end
     stickAngle: 20 * Math.PI / 180, // fixed lean: left stick leans right (/), right stick leans left (\)
     lowerTime: 0.07,       // seconds to lower / raise
+    returnTime: 0.08,      // time constant of the glide back to the rest spot after release
   };
 
   const canvas = document.getElementById('c');
@@ -201,17 +202,21 @@
 
   // ---------- chopsticks ----------
   // Two chopsticks with fixed angles: the left one leans right ("/", back end down-left),
-  // the right one leans left ("\", back end down-right). Clicking a half of the screen
-  // brings that half's chopstick to the cursor and lowers it; only that one touches the table.
-  function makeStick(side, restX) {
+  // the right one leans left ("\", back end down-right). The left mouse button drives the
+  // left one, the right button the right one; a stick only touches the table while held.
+  // Rest spot each chopstick goes back to when released.
+  function restPos(s) { return [W * (0.5 + 0.2 * s.side), H * 0.22]; }
+  function makeStick(side) {
     const angle = side * CFG.stickAngle;  // side -1 = left stick, +1 = right stick
-    return {
-      side, x: restX, y: H * 0.22, tx: restX, ty: H * 0.22,
+    const s = {
+      side, x: 0, y: 0, tx: 0, ty: 0, returning: false,
       angle, down: false, height: 1,      // height 1 = raised, 0 = touching the table
       sides: new Int8Array(0),            // which side of this stick each grain is on (see recordSides)
     };
+    [s.x, s.y] = restPos(s); s.tx = s.x; s.ty = s.y;
+    return s;
   }
-  const sticks = [makeStick(-1, W * 0.3), makeStick(1, W * 0.7)];
+  const sticks = [makeStick(-1), makeStick(1)];
   function stickDir(s) { return [Math.sin(s.angle), Math.cos(s.angle)]; }
   function touching(s) { return s.height < 0.15; }
 
@@ -298,6 +303,13 @@
       s.height = target < s.height ? Math.max(target, s.height - dh) : Math.min(target, s.height + dh);
     }
     updateFalling(dt);
+    // Released sticks glide back to their rest spot once they are off the table (so they push nothing).
+    for (const s of sticks) {
+      if (s.down || !s.returning || touching(s)) continue;
+      const [rx, ry] = restPos(s), k = 1 - Math.exp(-dt / CFG.returnTime);
+      s.tx += (rx - s.tx) * k; s.ty += (ry - s.ty) * k;
+      if (Math.hypot(rx - s.tx, ry - s.ty) < 0.5) { s.tx = rx; s.ty = ry; s.returning = false; }
+    }
 
     // More substeps when a stick moves far this frame, so each sweep step stays under ~3px.
     const from = sticks.map(s => [s.x, s.y]);
@@ -450,27 +462,33 @@
   }
 
   // ---------- input ----------
-  // Clicking the left half picks the left chopstick, the right half the right one.
-  let active = null;
+  // Left mouse button = left chopstick, right mouse button = right chopstick (both can be held).
+  // A pressed stick jumps to the cursor and lowers; on release it lifts and goes back to its rest spot.
+  const held = [false, false];
   function pointerPos(e) {
     const r = canvas.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
   }
-  canvas.addEventListener('pointerdown', e => {
-    if (e.button !== 0) return;
+  function syncButtons(e) {
     const [x, y] = pointerPos(e);
-    active = x < W / 2 ? sticks[0] : sticks[1];
-    active.x = active.tx = x; active.y = active.ty = y; // jump to the cursor while raised, then lower
-    active.height = 1; active.down = true;
-    canvas.setPointerCapture(e.pointerId);
-  });
-  canvas.addEventListener('pointermove', e => {
-    if (!active) return;
-    [active.tx, active.ty] = pointerPos(e);
-  });
-  const release = () => { if (active) active.down = false; active = null; };
-  canvas.addEventListener('pointerup', release);
-  canvas.addEventListener('pointercancel', release);
+    const want = [(e.buttons & 1) !== 0, (e.buttons & 2) !== 0];
+    for (let i = 0; i < 2; i++) {
+      const s = sticks[i];
+      if (want[i] && !held[i]) {             // just pressed
+        s.x = s.tx = x; s.y = s.ty = y;      // jump to the cursor while raised, then lower
+        s.height = 1; s.down = true; s.returning = false;
+      } else if (!want[i] && held[i]) {      // just released
+        s.down = false; s.returning = true;
+      }
+      if (want[i]) { s.tx = x; s.ty = y; }
+      held[i] = want[i];
+    }
+  }
+  canvas.addEventListener('pointerdown', e => { syncButtons(e); canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener('pointermove', syncButtons);
+  canvas.addEventListener('pointerup', syncButtons);
+  canvas.addEventListener('pointercancel', e => syncButtons({ clientX: e.clientX, clientY: e.clientY, buttons: 0 }));
+  canvas.addEventListener('contextmenu', e => e.preventDefault()); // right button drives a chopstick
   window.addEventListener('keydown', e => {
     if (e.key === 'r' || e.key === 'R') restart();
     if (e.key === 'd' || e.key === 'D') showContact = !showContact;
