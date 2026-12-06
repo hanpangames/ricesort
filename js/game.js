@@ -49,33 +49,54 @@
   const grains = [];   // on the table, simulated
   const falling = [];  // dropping in from above, not simulated until they land
   const INV_I = 1 / (CFG.grainHalf * CFG.grainHalf / 3 + CFG.grainRad * CFG.grainRad / 2); // rod-ish inertia, mass 1
-  const LEFT = 1, RIGHT = 0;  // grain color slots: LEFT-colored grains go left, RIGHT-colored (white) go right
+  const LEFT = 1, RIGHT = 0;  // grain color slots: LEFT-colored grains go left, RIGHT-colored go right
 
-  // Color schemes to compare (C key switches). Each sets the left grain color and the table it sits on.
-  const PALETTES = {
-    black: {
-      name: '검정', label: '← 검정', labelColor: 'rgba(232,226,212,0.7)', rightLabelColor: 'rgba(255,252,244,0.85)',
-      left: [40, 38, 35], leftShine: 'rgba(255,255,255,0.22)',
-      right: [244, 239, 226], rightShine: 'rgba(255,255,255,0.6)',
-      bgEdge: '#3f4247', bgCenter: '#686c73', page: '#4a4d53',
-      leftTint: 'rgba(0,0,0,0.14)', rightTint: 'rgba(255,255,255,0.05)', line: 'rgba(255,255,255,0.3)',
-      grainShadow: 'rgba(0,0,0,0.3)',
-    },
-    red: {
-      name: '빨강', label: '← 빨강', labelColor: 'rgba(214,80,70,0.75)', rightLabelColor: 'rgba(240,234,220,0.6)',
-      left: [200, 52, 46], leftShine: 'rgba(255,170,160,0.45)',
-      right: [242, 236, 220], rightShine: 'rgba(255,255,255,0.55)',
-      bgEdge: '#16181c', bgCenter: '#2b2f37', page: '#1c1f24',
-      leftTint: 'rgba(200,52,46,0.10)', rightTint: 'rgba(242,236,220,0.06)', line: 'rgba(232,226,212,0.18)',
-      grainShadow: 'rgba(0,0,0,0.35)',
-    },
+  // Only colors real rice comes in.
+  const RICE = {
+    black:  { name: '흑미',   rgb: [46, 32, 42],    shine: 'rgba(255,255,255,0.22)', dark: true },
+    white:  { name: '백미',   rgb: [244, 239, 226], shine: 'rgba(255,255,255,0.6)' },
+    red:    { name: '적미',   rgb: [176, 62, 50],   shine: 'rgba(255,185,165,0.4)' },
+    yellow: { name: '황금쌀', rgb: [236, 192, 78],  shine: 'rgba(255,250,215,0.5)' },
+    brown:  { name: '현미',   rgb: [178, 134, 82],  shine: 'rgba(255,232,195,0.4)' },
+    green:  { name: '녹미',   rgb: [146, 172, 98],  shine: 'rgba(238,255,205,0.4)' },
   };
-  const paletteOrder = ['black', 'red'];
-  let palKey = 'black', pal = PALETTES.black;
-  function setPalette(key) {
-    palKey = key; pal = PALETTES[key];
+  // Dark table for light rice; mid-gray table when black rice is in play so it stays visible.
+  const TABLES = {
+    dark: { edge: '#16181c', center: '#2b2f37', page: '#1c1f24', line: 'rgba(232,226,212,0.18)', shadow: 'rgba(0,0,0,0.35)', tint: 0.09 },
+    gray: { edge: '#3f4247', center: '#686c73', page: '#4a4d53', line: 'rgba(255,255,255,0.3)', shadow: 'rgba(0,0,0,0.3)', tint: 0.05 },
+  };
+  // C cycles through these, left color first. The first one is the default.
+  const COMBOS = [
+    ['black', 'white'], ['red', 'white'], ['red', 'yellow'], ['yellow', 'white'],
+    ['black', 'yellow'], ['brown', 'white'], ['green', 'white'],
+  ];
+
+  function rgba(c, a) { return `rgba(${c[0]},${c[1]},${c[2]},${a})`; }
+  function topicMark(word) { // 은/는 by whether the last syllable has a final consonant
+    const code = word.charCodeAt(word.length - 1) - 0xAC00;
+    return code >= 0 && code % 28 !== 0 ? '은' : '는';
+  }
+  function makePalette(lk, rk) {
+    const L = RICE[lk], R = RICE[rk], t = L.dark || R.dark ? TABLES.gray : TABLES.dark;
+    const tint = c => c.dark ? 'rgba(0,0,0,0.14)' : rgba(c.rgb, t.tint);
+    const labelColor = c => c.dark ? 'rgba(232,226,212,0.7)' : rgba(c.rgb, 0.85);
+    return {
+      leftName: L.name, rightName: R.name,
+      label: `← ${L.name}`, rightLabel: `${R.name} →`, labelColor: labelColor(L), rightLabelColor: labelColor(R),
+      left: L.rgb, leftShine: L.shine, right: R.rgb, rightShine: R.shine,
+      bgEdge: t.edge, bgCenter: t.center, page: t.page,
+      leftTint: tint(L), rightTint: tint(R), line: t.line, grainShadow: t.shadow,
+    };
+  }
+
+  let comboIndex = 0, pal = makePalette(...COMBOS[0]), comboShownAt = -1e9;
+  function setCombo(i) {
+    comboIndex = (i + COMBOS.length) % COMBOS.length;
+    pal = makePalette(...COMBOS[comboIndex]);
+    comboShownAt = performance.now();
     document.body.style.background = pal.page;
-    document.getElementById('goal').textContent = `${pal.name}은 왼쪽, 흰색은 오른쪽으로`;
+    document.getElementById('goal').textContent =
+      `${pal.leftName}${topicMark(pal.leftName)} 왼쪽, ${pal.rightName}${topicMark(pal.rightName)} 오른쪽으로`;
   }
 
   let wave = 0, sortedTime = 0;
@@ -413,7 +434,7 @@
     ctx.textAlign = 'right'; ctx.fillStyle = pal.labelColor;
     ctx.fillText(pal.label, W / 2 - 18, 70);
     ctx.textAlign = 'left'; ctx.fillStyle = pal.rightLabelColor;
-    ctx.fillText('흰색 →', W / 2 + 18, 70);
+    ctx.fillText(pal.rightLabel, W / 2 + 18, 70);
   }
 
   function drawBelts(now) {
@@ -543,6 +564,23 @@
     hudLeft.textContent = wrong ? `남은 쌀알 ${wrong}` : '분리 완료!';
   }
 
+  // Name of the color combo, shown for a moment after pressing C.
+  function drawComboBanner(now) {
+    const t = (now - comboShownAt) / 1000;
+    if (t > 1.6) return;
+    const a = t < 1.1 ? 1 : 1 - (t - 1.1) / 0.5;
+    const text = `${comboIndex + 1}/${COMBOS.length}  ${pal.leftName} · ${pal.rightName}`;
+    ctx.font = '700 22px system-ui, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const w = ctx.measureText(text).width + 36, x = W / 2, y = H * 0.5;
+    ctx.globalAlpha = a;
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.beginPath(); ctx.roundRect(x - w / 2, y - 24, w, 48, 12); ctx.fill();
+    ctx.fillStyle = '#f2ecdc';
+    ctx.fillText(text, x, y);
+    ctx.globalAlpha = 1;
+  }
+
   // ---------- input ----------
   // Left mouse button = left chopstick, right mouse button = right chopstick (both can be held).
   // A pressed stick jumps to the cursor and lowers; on release it lifts and goes back to its rest spot.
@@ -574,7 +612,7 @@
   window.addEventListener('keydown', e => {
     if (e.key === 'r' || e.key === 'R') restart();
     if (e.key === 'd' || e.key === 'D') showContact = !showContact;
-    if (e.key === 'c' || e.key === 'C') setPalette(paletteOrder[(paletteOrder.indexOf(palKey) + 1) % paletteOrder.length]);
+    if (e.key === 'c' || e.key === 'C') setCombo(comboIndex + 1);
   });
 
   // ---------- loop ----------
@@ -590,10 +628,11 @@
     // the one higher off the table is drawn on top
     for (const s of [...sticks].sort((a, b) => a.height - b.height)) drawStick(s);
     drawFalling();
+    drawComboBanner(now);
     updateHud();
     requestAnimationFrame(frame);
   }
-  setPalette('black');
+  setCombo(0); comboShownAt = -1e9;
   restart();
   window.__rice = { grains, falling, sticks, CFG, step, restart, nextWave, onCorrectSide, get wave() { return wave; }, paused: false }; // for debugging in the console
   requestAnimationFrame(frame);
