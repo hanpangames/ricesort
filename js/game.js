@@ -4,10 +4,15 @@
   'use strict';
 
   const CFG = {
-    grainCount: 160,
-    grainHalf: 5.5,        // half length of the grain's core segment (px)
-    grainRad: 3.5,         // capsule radius -> grain is 18 x 7 px
-    pileRadius: 95,
+    grainHalf: 3.5,        // half length of the grain's core segment (px)
+    grainRad: 2.2,         // capsule radius -> grain is about 11 x 4.4 px
+    firstWave: 40,         // grains in the first wave
+    waveStep: 20,          // each later wave brings this many more
+    pileSpread: 6.5,       // landing pile radius = pileSpread * sqrt(count)
+    dropHeight: 260,       // grains fall from this height (px) onto the table
+    gravity: 2200,
+    pourTime: 0.9,         // a wave's grains start falling spread over this many seconds
+    sortedHold: 0.6,       // stay sorted this long before the next wave drops
     substeps: 8,
     maxSubsteps: 64,
     friction: 20,          // table friction: velocity decays as exp(-friction * t)
@@ -22,8 +27,8 @@
 
   const canvas = document.getElementById('c');
   const ctx = canvas.getContext('2d');
-  const hudL = document.getElementById('left');
-  const hudR = document.getElementById('right');
+  const hudWave = document.getElementById('wave');
+  const hudLeft = document.getElementById('remain');
   let W = 0, H = 0, dpr = 1;
   let showContact = false;
 
@@ -36,20 +41,63 @@
   resize();
 
   // ---------- grains ----------
-  const grains = [];
+  const grains = [];   // on the table, simulated
+  const falling = [];  // dropping in from above, not simulated until they land
   const INV_I = 1 / (CFG.grainHalf * CFG.grainHalf / 3 + CFG.grainRad * CFG.grainRad / 2); // rod-ish inertia, mass 1
+  const RED = 1, WHITE = 0;  // red goes left, white goes right
 
-  function spawnPile() {
-    grains.length = 0;
-    for (let i = 0; i < CFG.grainCount; i++) {
-      const r = CFG.pileRadius * Math.sqrt(Math.random()), t = Math.random() * Math.PI * 2;
-      grains.push({
-        x: W / 2 + r * Math.cos(t), y: H / 2 + r * Math.sin(t), a: Math.random() * Math.PI,
+  let wave = 0, sortedTime = 0;
+
+  function dropWave(count) {
+    const cx = W / 2, cy = Math.max(110, H * 0.28);
+    const spread = CFG.pileSpread * Math.sqrt(count);
+    const reds = Math.round(count * (0.4 + Math.random() * 0.2));
+    for (let i = 0; i < count; i++) {
+      const r = spread * Math.sqrt(Math.random()), t = Math.random() * Math.PI * 2;
+      falling.push({
+        x: cx + r * Math.cos(t), y: cy + r * Math.sin(t), a: Math.random() * Math.PI,
         vx: 0, vy: 0, va: 0, px: 0, py: 0, pa: 0,
-        shade: 0.9 + Math.random() * 0.1,
+        z: CFG.dropHeight, vz: 0, delay: Math.random() * CFG.pourTime,
+        color: i < reds ? RED : WHITE,
+        shade: 0.88 + Math.random() * 0.12,
       });
     }
-    for (let k = 0; k < 60; k++) solveGrainPairs(); // relax initial overlaps
+  }
+
+  function nextWave() {
+    wave++;
+    sortedTime = 0;
+    dropWave(CFG.firstWave + CFG.waveStep * (wave - 1));
+  }
+
+  function restart() {
+    grains.length = 0; falling.length = 0; wave = 0;
+    nextWave();
+  }
+
+  function updateFalling(dt) {
+    for (let i = falling.length - 1; i >= 0; i--) {
+      const g = falling[i];
+      if (g.delay > 0) { g.delay -= dt; continue; }
+      g.vz += CFG.gravity * dt; g.z -= g.vz * dt;
+      if (g.z <= 0) { g.z = 0; falling.splice(i, 1); grains.push(g); }
+    }
+  }
+
+  // A grain is sorted when its whole body is on its color's side of the center line.
+  function onCorrectSide(g) {
+    const ext = Math.abs(Math.cos(g.a)) * CFG.grainHalf + CFG.grainRad;
+    return g.color === RED ? g.x + ext <= W / 2 : g.x - ext >= W / 2;
+  }
+
+  function updateWave(dt) {
+    if (falling.length) { sortedTime = 0; return; }
+    let wrong = 0;
+    for (const g of grains) if (!onCorrectSide(g)) wrong++;
+    if (wrong === 0) {
+      sortedTime += dt;
+      if (sortedTime >= CFG.sortedHold) nextWave();
+    } else sortedTime = 0;
   }
 
   // ---------- geometry ----------
@@ -95,29 +143,60 @@
     return 1 + rn * rn * INV_I;
   }
 
+  // Uniform grid so each grain only checks its neighbours (cell = largest contact distance).
+  let gridHead = new Int32Array(0), gridNext = new Int32Array(0), gridCols = 0, gridRows = 0;
+  const CELL = 2 * (CFG.grainHalf + CFG.grainRad);
+  function buildGrid() {
+    gridCols = Math.max(1, Math.ceil(W / CELL)); gridRows = Math.max(1, Math.ceil(H / CELL));
+    if (gridHead.length !== gridCols * gridRows) gridHead = new Int32Array(gridCols * gridRows);
+    if (gridNext.length < grains.length) gridNext = new Int32Array(grains.length * 2);
+    gridHead.fill(-1);
+    for (let i = 0; i < grains.length; i++) {
+      const c = cellOf(grains[i]);
+      gridNext[i] = gridHead[c]; gridHead[c] = i;
+    }
+  }
+  function cellOf(g) {
+    const cx = Math.min(gridCols - 1, Math.max(0, Math.floor(g.x / CELL)));
+    const cy = Math.min(gridRows - 1, Math.max(0, Math.floor(g.y / CELL)));
+    return cy * gridCols + cx;
+  }
+
   function solveGrainPairs() {
-    const R = CFG.grainRad * 2, reach = 2 * (CFG.grainHalf + CFG.grainRad);
-    const reach2 = reach * reach, n = grains.length;
+    const reach = CELL, reach2 = reach * reach, n = grains.length;
+    buildGrid();
     for (let i = 0; i < n; i++) {
       const A = grains[i];
-      for (let j = i + 1; j < n; j++) {
-        const B = grains[j];
-        const dx = B.x - A.x, dy = B.y - A.y;
-        if (dx * dx + dy * dy > reach2) continue;
-        const ea = ends(A), eb = ends(B);
-        closestSegSeg(ea[0], ea[1], ea[2], ea[3], eb[0], eb[1], eb[2], eb[3]);
-        let nx = cp.x2 - cp.x1, ny = cp.y2 - cp.y1;
-        let d = Math.hypot(nx, ny);
-        if (d >= R) continue;
-        if (d < 1e-6) { nx = -Math.sin(A.a); ny = Math.cos(A.a); d = 0; } else { nx /= d; ny /= d; }
-        const depth = R - d;
-        const mx = (cp.x1 + cp.x2) / 2, my = (cp.y1 + cp.y2) / 2; // contact point
-        const w = wOf(A, nx, ny, mx, my) + wOf(B, nx, ny, mx, my);
-        const lambda = depth / w;
-        applyCorrection(A, -nx, -ny, mx, my, lambda);
-        applyCorrection(B, nx, ny, mx, my, lambda);
+      const cx = Math.min(gridCols - 1, Math.max(0, Math.floor(A.x / CELL)));
+      const cy = Math.min(gridRows - 1, Math.max(0, Math.floor(A.y / CELL)));
+      for (let oy = -1; oy <= 1; oy++) {
+        const yy = cy + oy; if (yy < 0 || yy >= gridRows) continue;
+        for (let ox = -1; ox <= 1; ox++) {
+          const xx = cx + ox; if (xx < 0 || xx >= gridCols) continue;
+          for (let j = gridHead[yy * gridCols + xx]; j !== -1; j = gridNext[j]) {
+            if (j > i) solvePair(A, grains[j], reach2);
+          }
+        }
       }
     }
+  }
+
+  function solvePair(A, B, reach2) {
+    const R = CFG.grainRad * 2;
+    const dx = B.x - A.x, dy = B.y - A.y;
+    if (dx * dx + dy * dy > reach2) return;
+    const ea = ends(A), eb = ends(B);
+    closestSegSeg(ea[0], ea[1], ea[2], ea[3], eb[0], eb[1], eb[2], eb[3]);
+    let nx = cp.x2 - cp.x1, ny = cp.y2 - cp.y1;
+    let d = Math.hypot(nx, ny);
+    if (d >= R) return;
+    if (d < 1e-6) { nx = -Math.sin(A.a); ny = Math.cos(A.a); d = 0; } else { nx /= d; ny /= d; }
+    const depth = R - d;
+    const mx = (cp.x1 + cp.x2) / 2, my = (cp.y1 + cp.y2) / 2; // contact point
+    const w = wOf(A, nx, ny, mx, my) + wOf(B, nx, ny, mx, my);
+    const lambda = depth / w;
+    applyCorrection(A, -nx, -ny, mx, my, lambda);
+    applyCorrection(B, nx, ny, mx, my, lambda);
   }
 
   // ---------- chopstick ----------
@@ -208,6 +287,7 @@
     const target = stick.down ? 0 : 1;
     const dh = dt / CFG.lowerTime;
     stick.height = target < stick.height ? Math.max(target, stick.height - dh) : Math.min(target, stick.height + dh);
+    updateFalling(dt);
 
     // More substeps when the stick moves far this frame, so each sweep step stays under ~3px.
     const sx0 = stick.x, sy0 = stick.y, a0 = stick.angle;
@@ -234,6 +314,7 @@
         if (g.va > 25) g.va = 25; else if (g.va < -25) g.va = -25;
       }
     }
+    updateWave(dt);
   }
 
   // ---------- drawing ----------
@@ -247,20 +328,52 @@
     ctx.setLineDash([8, 10]); ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(W / 2, 60); ctx.lineTo(W / 2, H - 40); ctx.stroke();
     ctx.setLineDash([]);
+    // which color goes where
+    ctx.font = '600 15px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(214,80,70,0.75)';
+    ctx.fillText('← 빨강', W / 2 - 18, 70);
+    ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(240,234,220,0.6)';
+    ctx.fillText('흰색 →', W / 2 + 18, 70);
+  }
+
+  function grainColor(g) {
+    const s = g.shade;
+    return g.color === RED
+      ? `rgb(${Math.round(200 * s)},${Math.round(52 * s)},${Math.round(46 * s)})`
+      : `rgb(${Math.round(242 * s)},${Math.round(236 * s)},${Math.round(220 * s)})`;
   }
 
   function drawGrains() {
     const L = CFG.grainHalf, r = CFG.grainRad;
     // shadows
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    for (const g of grains) capsulePath(g.x + 1.2, g.y + 1.8, g.a, L, r), ctx.fill();
+    for (const g of grains) capsulePath(g.x + 0.9, g.y + 1.3, g.a, L, r), ctx.fill();
     for (const g of grains) {
-      const v = Math.round(240 * g.shade);
-      ctx.fillStyle = `rgb(${v},${Math.round(v * 0.975)},${Math.round(v * 0.91)})`;
+      ctx.fillStyle = grainColor(g);
       capsulePath(g.x, g.y, g.a, L, r); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.55)';
-      capsulePath(g.x - 0.8, g.y - 0.9, g.a, L * 0.7, r * 0.35); ctx.fill();
+      ctx.fillStyle = g.color === RED ? 'rgba(255,170,160,0.45)' : 'rgba(255,255,255,0.55)';
+      capsulePath(g.x - 0.6, g.y - 0.7, g.a, L * 0.7, r * 0.35); ctx.fill();
     }
+  }
+
+  // Grains still in the air: bigger the higher they are, with a shadow that closes in as they land.
+  function drawFalling() {
+    const L = CFG.grainHalf, r = CFG.grainRad;
+    for (const g of falling) {
+      if (g.delay > 0) continue;
+      const k = g.z / CFG.dropHeight;            // 1 = just released, 0 = landed
+      ctx.fillStyle = `rgba(0,0,0,${0.35 * (1 - k * 0.7)})`;
+      capsulePath(g.x + 0.9 + k * 18, g.y + 1.3 + k * 24, g.a, L, r); ctx.fill();
+    }
+    for (const g of falling) {
+      if (g.delay > 0) continue;
+      const s = 1 + (g.z / CFG.dropHeight) * 0.9;
+      ctx.globalAlpha = Math.min(1, 1.6 - g.z / CFG.dropHeight);
+      ctx.fillStyle = grainColor(g);
+      capsulePath(g.x, g.y, g.a, L * s, r * s); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
   function capsulePath(x, y, a, L, r) {
     ctx.beginPath();
@@ -318,10 +431,10 @@
   }
 
   function updateHud() {
-    let l = 0;
-    for (const g of grains) if (g.x < W / 2) l++;
-    hudL.textContent = `왼쪽 ${l}`;
-    hudR.textContent = `오른쪽 ${grains.length - l}`;
+    let wrong = falling.length;
+    for (const g of grains) if (!onCorrectSide(g)) wrong++;
+    hudWave.textContent = `웨이브 ${wave}`;
+    hudLeft.textContent = wrong ? `남은 쌀알 ${wrong}` : '분리 완료!';
   }
 
   // ---------- input ----------
@@ -342,7 +455,7 @@
     stick.ta = Math.max(-1.2, Math.min(1.2, stick.ta + Math.sign(e.deltaY) * 0.08));
   }, { passive: false });
   window.addEventListener('keydown', e => {
-    if (e.key === 'r' || e.key === 'R') spawnPile();
+    if (e.key === 'r' || e.key === 'R') restart();
     if (e.key === 'd' || e.key === 'D') showContact = !showContact;
   });
 
@@ -356,11 +469,12 @@
     drawTable();
     drawGrains();
     drawStick();
+    drawFalling();
     updateHud();
     requestAnimationFrame(frame);
   }
-  spawnPile();
+  restart();
   stick.x = stick.tx = W / 2; stick.y = stick.ty = H * 0.2;
-  window.__rice = { grains, stick, CFG, step, spawnPile, paused: false }; // for debugging in the console
+  window.__rice = { grains, falling, stick, CFG, step, restart, nextWave, onCorrectSide, get wave() { return wave; }, paused: false }; // for debugging in the console
   requestAnimationFrame(frame);
 })();
