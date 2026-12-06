@@ -61,7 +61,8 @@
   // Mobile plays in landscape only. Where the browser can lock the screen (Android, after Start
   // goes fullscreen) it does; otherwise, while the phone is held upright, the whole stage is
   // turned a quarter turn clockwise so the game still fills the screen sideways.
-  const stage = document.getElementById('stage');
+  // (a stand-in if a cached older index.html has no #stage: the game then just doesn't turn)
+  const stage = document.getElementById('stage') || document.createElement('div');
   let rotated = false;
   function resize() {
     const ratio = window.devicePixelRatio || 1;
