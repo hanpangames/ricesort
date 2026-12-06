@@ -15,6 +15,7 @@
     sortedHold: 0.6,       // stay sorted this long before the next wave drops
     substeps: 8,
     maxSubsteps: 64,
+    maxPairPasses: 12,     // grain-grain contacts are solved at most this often per frame (the stick still runs every substep)
     friction: 20,          // table friction: velocity decays as exp(-friction * t)
     maxSpeed: 450,         // px/s cap so a fast flick nudges grains instead of flinging them
     angFriction: 16,
@@ -28,7 +29,7 @@
     beltSpeed: 120,        // px/s the belts carry grains upward
     beltPullZone: 50,      // just inside the belt, grains drift toward the wall onto it...
     beltPull: 45,          // ...at this speed (px/s), so piles against the wall get carried off too
-    beltTop: 100,          // belts stop here; grains collect in the top corners below the HUD
+    beltTop: 1 / 3,        // belts only run below this fraction of the screen height; the top third stays clear
   };
 
   const canvas = document.getElementById('c');
@@ -144,9 +145,12 @@
   }
   function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 
-  function ends(g) {
+  // End points of a grain's core segment, written into a reusable array (no allocation in the hot loops).
+  const EA = new Float64Array(4), EB = new Float64Array(4);
+  function ends(g, out) {
     const ux = Math.cos(g.a) * CFG.grainHalf, uy = Math.sin(g.a) * CFG.grainHalf;
-    return [g.x - ux, g.y - uy, g.x + ux, g.y + uy];
+    out[0] = g.x - ux; out[1] = g.y - uy; out[2] = g.x + ux; out[3] = g.y + uy;
+    return out;
   }
 
   // Push grain g by `depth` along normal (nx, ny) at contact point (qx, qy), with generalized inverse mass.
@@ -202,7 +206,7 @@
     const R = CFG.grainRad * 2;
     const dx = B.x - A.x, dy = B.y - A.y;
     if (dx * dx + dy * dy > reach2) return;
-    const ea = ends(A), eb = ends(B);
+    const ea = ends(A, EA), eb = ends(B, EB);
     closestSegSeg(ea[0], ea[1], ea[2], ea[3], eb[0], eb[1], eb[2], eb[3]);
     let nx = cp.x2 - cp.x1, ny = cp.y2 - cp.y1;
     let d = Math.hypot(nx, ny);
@@ -228,6 +232,7 @@
       side, x: 0, y: 0, tx: 0, ty: 0, returning: false,
       angle, down: false, height: 1,      // height 1 = raised, 0 = touching the table
       sides: new Int8Array(0),            // which side of this stick each grain is on (see recordSides)
+      cand: new Int32Array(0), nCand: 0,  // grains the stick may reach this frame (see findCandidates)
     };
     [s.x, s.y] = restPos(s); s.tx = s.x; s.ty = s.y;
     return s;
@@ -238,14 +243,38 @@
 
   // Which side of the chopstick each grain is on, taken before the stick moves this substep.
   // A grain is always pushed back to that side, so a fast sweep can never pass through it.
+  // Grains the stick can reach this frame: inside the band the rod sweeps from (fx, fy) to its
+  // target, plus a margin for grains that get pushed along. Only these are checked each substep,
+  // so a big pile far from the stick costs nothing extra on a fast sweep.
+  function findCandidates(s, fx, fy) {
+    if (s.cand.length < grains.length) s.cand = new Int32Array(grains.length * 2);
+    s.nCand = 0;
+    if (!touching(s)) return;
+    const [dx, dy] = stickDir(s), px = -dy, py = dx, len = CFG.stickLength;
+    const margin = CFG.stickEndHalf + CFG.grainHalf + CFG.grainRad + 40;
+    const ma = (s.tx - fx) * dx + (s.ty - fy) * dy;   // motion along the stick
+    const mb = (s.tx - fx) * px + (s.ty - fy) * py;   // motion across it
+    const bLo = Math.min(0, mb) - margin, bHi = Math.max(0, mb) + margin;
+    const aPad = margin + Math.abs(ma) * 0.1;
+    for (let i = 0; i < grains.length; i++) {
+      const g = grains[i], ox = g.x - fx, oy = g.y - fy;
+      const b = ox * px + oy * py;
+      if (b < bLo || b > bHi) continue;
+      const v = Math.abs(mb) > 1e-6 ? Math.min(1, Math.max(0, b / mb)) : 0; // how far through the sweep
+      const a = ox * dx + oy * dy - v * ma;
+      if (a < -aPad || a > len + aPad) continue;
+      s.cand[s.nCand++] = i;
+    }
+  }
+
   function recordSides(s) {
     if (s.sides.length !== grains.length) s.sides = new Int8Array(grains.length);
-    const sides = s.sides;
+    const sides = s.sides, cand = s.cand, nc = s.nCand;
     const [dx, dy] = stickDir(s);
     const reach = CFG.stickLength + CFG.grainHalf + CFG.stickEndHalf + CFG.grainRad;
     const on = touching(s);
-    for (let i = 0; i < grains.length; i++) {
-      const g = grains[i], ox = g.x - s.x, oy = g.y - s.y;
+    for (let k = 0; k < nc; k++) {
+      const i = cand[k], g = grains[i], ox = g.x - s.x, oy = g.y - s.y;
       const t = ox * dx + oy * dy;
       if (!on || t < -reach * 0.2 || t > reach) { sides[i] = 0; continue; }
       sides[i] = ox * -dy + oy * dx >= 0 ? 1 : -1; // sign of the distance from the stick line
@@ -266,11 +295,12 @@
     const ax = st.x, ay = st.y, bx = ax + dx * len, by = ay + dy * len;
     const Rtip = CFG.stickTipHalf + CFG.grainRad;
     const reach = len + CFG.grainHalf + CFG.stickEndHalf + CFG.grainRad;
-    for (let i = 0; i < grains.length; i++) {
-      const g = grains[i];
+    const cand = st.cand, nc = st.nCand;
+    for (let k = 0; k < nc; k++) {
+      const i = cand[k], g = grains[i];
       const ox = g.x - ax, oy = g.y - ay;
       if (ox * ox + oy * oy > reach * reach) continue;
-      const e = ends(g);
+      const e = ends(g, EA);
       const t = ox * dx + oy * dy;
       const s = sides[i];
       if (s !== 0 && t >= -CFG.grainHalf && t <= len + CFG.grainHalf) {
@@ -310,7 +340,7 @@
   function carry(g, dx, dy) { g.x += dx; g.y += dy; g.px += dx; g.py += dy; }
 
   function applyBelts(h) {
-    const step = CFG.beltSpeed * h, pull = CFG.beltPull * h, top = CFG.beltTop;
+    const step = CFG.beltSpeed * h, pull = CFG.beltPull * h, top = H * CFG.beltTop;
     const bw = CFG.beltWidth, reach = bw + CFG.beltPullZone;
     for (const g of grains) {
       if (g.y <= top) continue;
@@ -347,10 +377,15 @@
 
     // More substeps when a stick moves far this frame, so each sweep step stays under ~3px.
     const from = sticks.map(s => [s.x, s.y]);
+    sticks.forEach((s, i) => findCandidates(s, from[i][0], from[i][1]));
     let travel = 0;
     for (const s of sticks) travel = Math.max(travel, Math.hypot(s.tx - s.x, s.ty - s.y));
     const S = Math.min(CFG.maxSubsteps, Math.max(CFG.substeps, Math.ceil(travel / 3))), h = dt / S;
     const lin = Math.exp(-CFG.friction * h), ang = Math.exp(-CFG.angFriction * h);
+    // Grain-grain contacts are the costly part (all grains, every pass). A fast sweep needs many
+    // substeps for the stick, but grains only need a handful of contact passes, so thin them out.
+    // Each grain still remembers its own side of the stick, so nothing can tunnel in between.
+    const pairEvery = Math.ceil(S / CFG.maxPairPasses);
     for (let k = 1; k <= S; k++) {
       sticks.forEach((s, i) => {
         recordSides(s);
@@ -362,8 +397,10 @@
         g.x += g.vx * h; g.y += g.vy * h; g.a += g.va * h;
       }
       for (const s of sticks) solveStick(s);
-      solveGrainPairs();
-      for (const s of sticks) solveStick(s); // the sticks win over grain-grain pushes
+      if (k % pairEvery === 0 || k === S) {
+        solveGrainPairs();
+        for (const s of sticks) solveStick(s); // the sticks win over grain-grain pushes
+      }
       applyBelts(h);
       solveBounds();
       for (const g of grains) {
@@ -402,7 +439,7 @@
   }
 
   function drawBelts(now) {
-    const w = CFG.beltWidth, top = CFG.beltTop - 8;
+    const w = CFG.beltWidth, top = H * CFG.beltTop - 8;
     const gap = 22, off = (now / 1000 * CFG.beltSpeed) % gap; // arrows move at belt speed
     for (const x0 of [0, W - w]) {
       // pull zone: a faint fade toward the belt
@@ -436,16 +473,49 @@
     return `rgb(${Math.round(c[0] * s)},${Math.round(c[1] * s)},${Math.round(c[2] * s)})`;
   }
 
+  // Grains on the table are stamped from a pre-drawn sprite sheet (every color, shade level and
+  // angle step) instead of filling three ellipses each: thousands of grains stay cheap to draw.
+  const SPR_ANGLES = 48;          // angle steps over half a turn (a grain looks the same turned 180°)
+  const SPR_SHADES = 4;
+  const SPR_CELL = 16;            // sprite cell size in CSS px, big enough for a grain at any angle
+  let sprites = null, spritesDpr = 0;
+  function buildSprites() {
+    const L = CFG.grainHalf, r = CFG.grainRad, c = SPR_CELL, h = c / 2;
+    const rows = 1 + 2 * SPR_SHADES;  // row 0: shadow; then each color x shade
+    const cv = document.createElement('canvas');
+    cv.width = SPR_ANGLES * c * dpr; cv.height = rows * c * dpr;
+    const sx = cv.getContext('2d');
+    sx.scale(dpr, dpr);
+    const ell = (x, y, a, LL, rr) => { sx.beginPath(); sx.ellipse(x, y, LL + rr, rr, a, 0, Math.PI * 2); sx.fill(); };
+    for (let i = 0; i < SPR_ANGLES; i++) {
+      const a = i / SPR_ANGLES * Math.PI, x = i * c + h;
+      sx.fillStyle = pal.grainShadow; ell(x, h, a, L, r);
+      for (const col of [LEFT, RIGHT]) {
+        const rgb = col === LEFT ? pal.left : pal.right;
+        for (let k = 0; k < SPR_SHADES; k++) {
+          const y = (1 + col * SPR_SHADES + k) * c + h, s = 0.88 + 0.12 * (k + 0.5) / SPR_SHADES;
+          sx.fillStyle = `rgb(${Math.round(rgb[0] * s)},${Math.round(rgb[1] * s)},${Math.round(rgb[2] * s)})`;
+          ell(x, y, a, L, r);
+          sx.fillStyle = col === LEFT ? pal.leftShine : pal.rightShine;
+          ell(x - 0.6, y - 0.7, a, L * 0.7, r * 0.35);
+        }
+      }
+    }
+    sprites = cv; spritesDpr = dpr;
+  }
+  function spriteCol(g) {
+    const a = ((g.a % Math.PI) + Math.PI) % Math.PI;
+    return Math.round(a / Math.PI * SPR_ANGLES) % SPR_ANGLES;
+  }
   function drawGrains() {
-    const L = CFG.grainHalf, r = CFG.grainRad;
-    // shadows
-    ctx.fillStyle = pal.grainShadow;
-    for (const g of grains) capsulePath(g.x + 0.9, g.y + 1.3, g.a, L, r), ctx.fill();
+    if (spritesDpr !== dpr) buildSprites();
+    const c = SPR_CELL, s = c * dpr, h = c / 2;
+    for (const g of grains) { // all shadows first, so no shadow falls on top of a grain
+      ctx.drawImage(sprites, spriteCol(g) * s, 0, s, s, g.x + 0.9 - h, g.y + 1.3 - h, c, c);
+    }
     for (const g of grains) {
-      ctx.fillStyle = grainColor(g);
-      capsulePath(g.x, g.y, g.a, L, r); ctx.fill();
-      ctx.fillStyle = g.color === LEFT ? pal.leftShine : pal.rightShine;
-      capsulePath(g.x - 0.6, g.y - 0.7, g.a, L * 0.7, r * 0.35); ctx.fill();
+      const k = Math.min(SPR_SHADES - 1, Math.floor((g.shade - 0.88) / 0.12 * SPR_SHADES));
+      ctx.drawImage(sprites, spriteCol(g) * s, (1 + g.color * SPR_SHADES + k) * s, s, s, g.x - h, g.y - h, c, c);
     }
   }
 

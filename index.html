@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rice Sort — prototype</title>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #4a4d53; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #4a4d53;
+               user-select: none; -webkit-user-select: none; } /* clicking and dragging must not select the HUD text */
   canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; touch-action: none; }
   #hud { position: fixed; top: 12px; left: 0; right: 0; display: flex; justify-content: center;
          gap: 12px; font: 600 18px/1.2 system-ui, sans-serif; color: #e8e2d4; pointer-events: none; }
