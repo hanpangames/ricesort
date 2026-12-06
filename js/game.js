@@ -43,7 +43,13 @@
   const hudSorted = document.getElementById('sorted');
   // The table is a fixed 1280 x 720 (16:9) area, scaled to fit the window, so every player
   // gets the same room and the same grain sizes. All game coordinates are in these units.
-  const W = 1280, H = 720;
+  // Mobile uses a smaller table (1280 x 720 / 1.5), so on a small phone screen everything,
+  // grains and chopstick alike, is drawn 1.5x bigger. The physics is unchanged.
+  const ZOOM = MOBILE ? 1.5 : 1;
+  const W = Math.round(1280 / ZOOM), H = Math.round(720 / ZOOM);
+  // Mobile: the chopstick tip sits this many screen px above the finger, so the finger and hand
+  // don't hide it.
+  const TOUCH_LIFT = 70;
   let dpr = 1, dprY = 1;       // canvas pixels per game unit, across and down (screen scale x device pixel ratio)
   let showContact = false;
 
@@ -628,8 +634,9 @@
   function pointerPos(e) {
     const r = canvas.getBoundingClientRect();
     // turned stage: game x runs down the screen, game y runs from the right edge to the left
-    if (rotated) return [(e.clientY - r.top) * W / r.height, (r.right - e.clientX) * H / r.width];
-    return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; // screen px -> game units
+    const lift = MOBILE ? TOUCH_LIFT * H / (rotated ? r.width : r.height) : 0; // TOUCH_LIFT in game units
+    if (rotated) return [(e.clientY - r.top) * W / r.height, (r.right - e.clientX) * H / r.width - lift];
+    return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height - lift]; // screen px -> game units
   }
   function syncButtons(e) {
     if (MOBILE && e.isPrimary === false) return; // mobile: only the first finger drives the stick
