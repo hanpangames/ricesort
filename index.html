@@ -18,85 +18,37 @@
            background: rgba(24,26,30,0.72); backdrop-filter: blur(3px);
            font: 15px/1.4 system-ui, sans-serif; color: #e8e2d4; }
   #intro[hidden] { display: none; }
-  .card { background: #2a2d33; border-radius: 16px; padding: 26px 28px 22px; width: min(560px, 92vw);
-          box-shadow: 0 18px 50px rgba(0,0,0,.45); }
-  .card h1 { margin: 0 0 4px; font-size: 28px; letter-spacing: .5px; }
-  .card .sub { margin: 0 0 18px; color: rgba(232,226,212,.6); }
-  .steps { display: grid; gap: 12px; margin: 0 0 20px; padding: 0; list-style: none; }
-  .steps li { display: grid; grid-template-columns: 108px 1fr; gap: 16px; align-items: center;
-              background: rgba(255,255,255,.04); border-radius: 12px; padding: 10px 14px 10px 10px; }
-  .steps svg { width: 108px; height: 64px; display: block; }
-  .steps b { color: #fff; }
+  .card { background: #2a2d33; border-radius: 16px; padding: 24px 28px 22px; width: min(340px, 90vw);
+          text-align: center; box-shadow: 0 18px 50px rgba(0,0,0,.45); }
+  .card h1 { margin: 0 0 10px; font-size: 28px; letter-spacing: .5px; }
+  .card .mouse { width: 220px; height: 120px; display: block; margin: 0 auto 12px; }
+  .card .map { margin: 0 0 18px; font-size: 16px; line-height: 1.6; }
+  .card .map .l { color: #d9ac74; font-weight: 700; }
+  .card .map .r { color: #9fc2e4; font-weight: 700; }
   #start { display: block; width: 100%; padding: 12px; border: 0; border-radius: 10px; cursor: pointer;
            background: #c79a63; color: #1f1a14; font: 700 17px system-ui, sans-serif; }
   #start:hover { background: #d6aa73; }
-  .card .keys { margin: 10px 0 0; text-align: center; font-size: 13px; color: rgba(232,226,212,.5); }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="hud"><span id="sorted">Sorted 0</span><span id="remain">Remaining 0</span></div>
-<div id="help">Black rice to the left, white rice to the right · Left / right mouse button: left / right chopstick · R: restart · H: how to play</div>
+<div id="help">Black rice to the left, white rice to the right · Left / right mouse button: left / right chopstick · R: restart · H: controls</div>
 
 <div id="intro">
   <div class="card">
     <h1>Rice Sort</h1>
-    <p class="sub">Separate the black rice from the white rice with two chopsticks.</p>
-    <ol class="steps">
-      <li>
-        <svg viewBox="0 0 108 64" aria-hidden="true">
-          <rect x="0" y="0" width="54" height="64" rx="8" fill="#53565c"/>
-          <rect x="54" y="0" width="54" height="64" rx="8" fill="#6c7077"/>
-          <rect x="50" y="0" width="8" height="64" fill="#5f6268"/>
-          <line x1="54" y1="6" x2="54" y2="58" stroke="rgba(255,255,255,.35)" stroke-width="1.5" stroke-dasharray="4 4"/>
-          <ellipse cx="38" cy="22" rx="8" ry="3" fill="#2e202a" transform="rotate(-20 38 22)"/>
-          <path d="M28 22 H12 M17 17 L12 22 L17 27" stroke="#e8e2d4" stroke-width="2" fill="none" stroke-linecap="round"/>
-          <ellipse cx="70" cy="44" rx="8" ry="3" fill="#f4efe2" transform="rotate(25 70 44)"/>
-          <path d="M80 44 H96 M91 39 L96 44 L91 49" stroke="#e8e2d4" stroke-width="2" fill="none" stroke-linecap="round"/>
-        </svg>
-        <span><b>Black rice goes left, white rice goes right.</b> The shaded halves show where each belongs.</span>
-      </li>
-      <li>
-        <svg viewBox="0 0 108 64" aria-hidden="true">
-          <line x1="8" y1="60" x2="30" y2="6" stroke="#c79a63" stroke-width="4" stroke-linecap="round"/>
-          <line x1="100" y1="60" x2="78" y2="6" stroke="#8fb4d9" stroke-width="4" stroke-linecap="round"/>
-          <rect x="40" y="10" width="28" height="44" rx="14" fill="#e8e2d4"/>
-          <path d="M40 24 V24 A14 14 0 0 1 54 10 V28 H40 Z" fill="#c79a63"/>
-          <path d="M68 24 A14 14 0 0 0 54 10 V28 H68 Z" fill="#8fb4d9"/>
-          <line x1="54" y1="10" x2="54" y2="28" stroke="#2a2d33" stroke-width="1.5"/>
-          <line x1="40" y1="28" x2="68" y2="28" stroke="#2a2d33" stroke-width="1.5"/>
-          <path d="M38 19 L26 19" stroke="#c79a63" stroke-width="2" stroke-linecap="round"/>
-          <path d="M70 19 L82 19" stroke="#8fb4d9" stroke-width="2" stroke-linecap="round"/>
-        </svg>
-        <span><b>Hold the left mouse button</b> for the left chopstick, <b>the right button</b> for the right one. It jumps to your cursor.</span>
-      </li>
-      <li>
-        <svg viewBox="0 0 108 64" aria-hidden="true">
-          <line x1="22" y1="62" x2="44" y2="4" stroke="#b98a5a" stroke-width="4" stroke-linecap="round"/>
-          <path d="M52 34 H72 M66 28 L72 34 L66 40" stroke="#e8e2d4" stroke-width="2" fill="none" stroke-linecap="round"/>
-          <ellipse cx="84" cy="22" rx="7" ry="2.6" fill="#f4efe2" transform="rotate(10 84 22)"/>
-          <ellipse cx="90" cy="34" rx="7" ry="2.6" fill="#f4efe2" transform="rotate(-30 90 34)"/>
-          <ellipse cx="82" cy="46" rx="7" ry="2.6" fill="#f4efe2" transform="rotate(40 82 46)"/>
-        </svg>
-        <span><b>Drag to push grains across the line.</b> Let go and the chopstick returns to its place.</span>
-      </li>
-      <li>
-        <svg viewBox="0 0 108 64" aria-hidden="true">
-          <path d="M32 6 V22 M27 17 L32 22 L37 17" stroke="#e8e2d4" stroke-width="2" fill="none" stroke-linecap="round"/>
-          <path d="M54 4 V20 M49 15 L54 20 L59 15" stroke="#e8e2d4" stroke-width="2" fill="none" stroke-linecap="round"/>
-          <path d="M76 6 V22 M71 17 L76 22 L81 17" stroke="#e8e2d4" stroke-width="2" fill="none" stroke-linecap="round"/>
-          <ellipse cx="40" cy="44" rx="7" ry="2.6" fill="#2e202a" transform="rotate(20 40 44)"/>
-          <ellipse cx="54" cy="50" rx="7" ry="2.6" fill="#f4efe2" transform="rotate(-15 54 50)"/>
-          <ellipse cx="66" cy="42" rx="7" ry="2.6" fill="#2e202a" transform="rotate(-40 66 42)"/>
-          <ellipse cx="50" cy="38" rx="7" ry="2.6" fill="#f4efe2" transform="rotate(60 50 38)"/>
-          <ellipse cx="70" cy="54" rx="7" ry="2.6" fill="#f4efe2" transform="rotate(5 70 54)"/>
-          <ellipse cx="36" cy="56" rx="7" ry="2.6" fill="#2e202a" transform="rotate(-10 36 56)"/>
-        </svg>
-        <span><b>Sort every grain</b> and a bigger batch of rice drops in. Grains on the side walls ride up to the corners.</span>
-      </li>
-    </ol>
+    <svg class="mouse" viewBox="0 0 220 120" aria-hidden="true">
+      <line x1="22" y1="114" x2="62" y2="10" stroke="#c79a63" stroke-width="6" stroke-linecap="round"/>
+      <line x1="198" y1="114" x2="158" y2="10" stroke="#8fb4d9" stroke-width="6" stroke-linecap="round"/>
+      <rect x="82" y="18" width="56" height="88" rx="28" fill="#e8e2d4"/>
+      <path d="M82 46 A28 28 0 0 1 110 18 V54 H82 Z" fill="#c79a63"/>
+      <path d="M138 46 A28 28 0 0 0 110 18 V54 H138 Z" fill="#8fb4d9"/>
+      <line x1="110" y1="18" x2="110" y2="54" stroke="#2a2d33" stroke-width="2"/>
+      <line x1="82" y1="54" x2="138" y2="54" stroke="#2a2d33" stroke-width="2"/>
+    </svg>
+    <p class="map"><span class="l">Left button</span> → left chopstick<br><span class="r">Right button</span> → right chopstick</p>
     <button id="start" type="button">Start</button>
-    <p class="keys">Enter: start · H: show this again · R: restart</p>
   </div>
 </div>
 <script src="js/game.js"></script>
