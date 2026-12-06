@@ -50,6 +50,9 @@
   // Mobile: the chopstick tip sits this many screen px above the finger, so the finger and hand
   // don't hide it.
   const TOUCH_LIFT = 70;
+  // Mobile: rice stays above FLOOR. The strip below is empty room for the finger, so the lifted
+  // tip can still get under the lowest grains and pull them back up.
+  const FLOOR = MOBILE ? H - 100 : H;
   let dpr = 1, dprY = 1;       // canvas pixels per game unit, across and down (screen scale x device pixel ratio)
   let showContact = false;
 
@@ -393,7 +396,7 @@
     const m = CFG.grainHalf + CFG.grainRad;
     for (const g of grains) {
       if (g.x < m) g.x = m; else if (g.x > W - m) g.x = W - m;
-      if (g.y < m) g.y = m; else if (g.y > H - m) g.y = H - m;
+      if (g.y < m) g.y = m; else if (g.y > FLOOR - m) g.y = FLOOR - m;
     }
   }
 
@@ -478,8 +481,12 @@
     ctx.fillRect(W / 2, 0, W - W / 2, H);
     ctx.strokeStyle = pal.line;
     ctx.setLineDash([8, 10]); ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(W / 2, 60); ctx.lineTo(W / 2, H - 40); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(W / 2, 60); ctx.lineTo(W / 2, FLOOR - 40); ctx.stroke();
     ctx.setLineDash([]);
+    if (FLOOR < H) { // mobile: the strip below the rice area, darker, with a rim along its top
+      ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.fillRect(0, FLOOR, W, H - FLOOR);
+      ctx.fillStyle = 'rgba(255,255,255,0.08)'; ctx.fillRect(0, FLOOR - 1, W, 2);
+    }
     // which color goes where
     ctx.font = '600 15px system-ui, sans-serif';
     ctx.textBaseline = 'middle';
