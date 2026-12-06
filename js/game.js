@@ -353,8 +353,7 @@
     if (!(dt > 0)) return;
     const dh = dt / CFG.lowerTime;
     for (const s of sticks) {
-      const target = s.down ? 0 : 1;
-      const was = touching(s);
+      const target = s.down ? 0 : 1, was = touching(s);
       s.height = target < s.height ? Math.max(target, s.height - dh) : Math.min(target, s.height + dh);
       if (!was && touching(s)) RiceSound.tap(); // the chopstick just reached the table
     }

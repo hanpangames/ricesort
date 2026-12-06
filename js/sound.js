@@ -1,6 +1,6 @@
 // Rice Sort sounds, all synthesized with Web Audio (no sound files).
 // - rustle: many tiny noise ticks plus a soft hiss, louder the more grain movement there is
-// - tap: the chopstick touching the table
+// - tap: a soft, muffled touch when a chopstick reaches the table
 // - landings: grains of a new wave hitting the table (ticks again, so a pour sounds like a pour)
 // - chime: a soft two-note bell when everything is sorted
 // Browsers only allow audio after a click or key press, so init() is called from the Start button.
@@ -67,20 +67,21 @@ window.RiceSound = (() => {
     for (let i = 0; i < Math.min(count, 10); i++) tick(now + Math.random() * 0.03, 0.06);
   }
 
-  // The chopstick touching the table: a short, dull wooden knock.
+  // The chopstick touching the table: a soft, muffled touch rather than a clear knock. Low-passed
+  // noise only (no pitched tone), quiet and a little different each time, plus a couple of faint
+  // grain ticks so it blends into the rustle.
   function tap() {
     if (!ac || muted) return;
     const t = ac.currentTime;
-    const o = ac.createOscillator(); o.type = 'sine';
-    o.frequency.setValueAtTime(520, t); o.frequency.exponentialRampToValueAtTime(180, t + 0.05);
-    const g = ac.createGain();
-    g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
-    o.connect(g).connect(master); o.start(t); o.stop(t + 0.1);
     const src = ac.createBufferSource(); src.buffer = noise;
-    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2500;
-    const g2 = ac.createGain();
-    g2.gain.setValueAtTime(0.08, t); g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.025);
-    src.connect(lp).connect(g2).connect(master); src.start(t, Math.random() * 0.9, 0.04);
+    src.playbackRate.value = 0.7 + Math.random() * 0.3;
+    const lp = ac.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700 + Math.random() * 300; lp.Q.value = 0.5;
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.05 + Math.random() * 0.02, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    src.connect(lp).connect(g).connect(master); src.start(t, Math.random() * 0.9, 0.07);
+    for (let i = 0; i < 2; i++) tick(t + Math.random() * 0.02, 0.025);
   }
 
   // Everything sorted: two quiet bell notes.
