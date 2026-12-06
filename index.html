@@ -11,13 +11,13 @@
          gap: 24px; font: 600 18px/1.2 system-ui, sans-serif; color: #e8e2d4; pointer-events: none; }
   #hud span { background: rgba(0,0,0,.35); padding: 6px 14px; border-radius: 8px; }
   #help { position: fixed; bottom: 10px; left: 0; right: 0; text-align: center;
-          font: 13px system-ui, sans-serif; color: #8a8f99; pointer-events: none; }
+          font: 13px system-ui, sans-serif; color: rgba(232,226,212,0.6); pointer-events: none; }
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="hud"><span id="remain">남은 쌀알 0</span></div>
-<div id="help">빨강은 왼쪽, 흰색은 오른쪽으로 · 좌클릭: 왼쪽 젓가락 · 우클릭: 오른쪽 젓가락 · 누른 채 드래그해서 밀기, 놓으면 제자리로 · R: 처음부터 · D: 충돌 범위 보기</div>
+<div id="help"><span id="goal"></span> · 좌클릭: 왼쪽 젓가락 · 우클릭: 오른쪽 젓가락 · 누른 채 드래그해서 밀기, 놓으면 제자리로 · R: 처음부터 · C: 색 바꾸기 · D: 충돌 범위 보기</div>
 <script src="js/game.js"></script>
 </body>
 </html>

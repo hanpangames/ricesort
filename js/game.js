@@ -49,7 +49,34 @@
   const grains = [];   // on the table, simulated
   const falling = [];  // dropping in from above, not simulated until they land
   const INV_I = 1 / (CFG.grainHalf * CFG.grainHalf / 3 + CFG.grainRad * CFG.grainRad / 2); // rod-ish inertia, mass 1
-  const RED = 1, WHITE = 0;  // red goes left, white goes right
+  const LEFT = 1, RIGHT = 0;  // grain color slots: LEFT-colored grains go left, RIGHT-colored (white) go right
+
+  // Color schemes to compare (C key switches). Each sets the left grain color and the table it sits on.
+  const PALETTES = {
+    black: {
+      name: '검정', label: '← 검정', labelColor: 'rgba(232,226,212,0.7)', rightLabelColor: 'rgba(255,252,244,0.85)',
+      left: [40, 38, 35], leftShine: 'rgba(255,255,255,0.22)',
+      right: [244, 239, 226], rightShine: 'rgba(255,255,255,0.6)',
+      bgEdge: '#3f4247', bgCenter: '#686c73', page: '#4a4d53',
+      leftTint: 'rgba(0,0,0,0.14)', rightTint: 'rgba(255,255,255,0.05)', line: 'rgba(255,255,255,0.3)',
+      grainShadow: 'rgba(0,0,0,0.3)',
+    },
+    red: {
+      name: '빨강', label: '← 빨강', labelColor: 'rgba(214,80,70,0.75)', rightLabelColor: 'rgba(240,234,220,0.6)',
+      left: [200, 52, 46], leftShine: 'rgba(255,170,160,0.45)',
+      right: [242, 236, 220], rightShine: 'rgba(255,255,255,0.55)',
+      bgEdge: '#16181c', bgCenter: '#2b2f37', page: '#1c1f24',
+      leftTint: 'rgba(200,52,46,0.10)', rightTint: 'rgba(242,236,220,0.06)', line: 'rgba(232,226,212,0.18)',
+      grainShadow: 'rgba(0,0,0,0.35)',
+    },
+  };
+  const paletteOrder = ['black', 'red'];
+  let palKey = 'black', pal = PALETTES.black;
+  function setPalette(key) {
+    palKey = key; pal = PALETTES[key];
+    document.body.style.background = pal.page;
+    document.getElementById('goal').textContent = `${pal.name}은 왼쪽, 흰색은 오른쪽으로`;
+  }
 
   let wave = 0, sortedTime = 0;
 
@@ -63,7 +90,7 @@
         x: cx + r * Math.cos(t), y: cy + r * Math.sin(t), a: Math.random() * Math.PI,
         vx: 0, vy: 0, va: 0, px: 0, py: 0, pa: 0,
         z: CFG.dropHeight, vz: 0, delay: Math.random() * CFG.pourTime,
-        color: i < reds ? RED : WHITE,
+        color: i < reds ? LEFT : RIGHT,
         shade: 0.88 + Math.random() * 0.12,
       });
     }
@@ -92,7 +119,7 @@
   // A grain is sorted when its whole body is on its color's side of the center line.
   function onCorrectSide(g) {
     const ext = Math.abs(Math.cos(g.a)) * CFG.grainHalf + CFG.grainRad;
-    return g.color === RED ? g.x + ext <= W / 2 : g.x - ext >= W / 2;
+    return g.color === LEFT ? g.x + ext <= W / 2 : g.x - ext >= W / 2;
   }
 
   function updateWave(dt) {
@@ -366,26 +393,26 @@
 
   // ---------- drawing ----------
   function drawTable() {
-    ctx.fillStyle = '#1c1f24';
+    ctx.fillStyle = pal.page;
     ctx.fillRect(0, 0, W, H);
     const grad = ctx.createRadialGradient(W / 2, H / 2, 50, W / 2, H / 2, Math.max(W, H) * 0.7);
-    grad.addColorStop(0, '#2b2f37'); grad.addColorStop(1, '#16181c');
+    grad.addColorStop(0, pal.bgCenter); grad.addColorStop(1, pal.bgEdge);
     ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
-    // Tint each half with the color that belongs there: red on the left, white on the right.
-    ctx.fillStyle = 'rgba(200,52,46,0.10)';
+    // Tint each half with the color that belongs there: left color on the left, white on the right.
+    ctx.fillStyle = pal.leftTint;
     ctx.fillRect(0, 0, W / 2, H);
-    ctx.fillStyle = 'rgba(242,236,220,0.06)';
+    ctx.fillStyle = pal.rightTint;
     ctx.fillRect(W / 2, 0, W - W / 2, H);
-    ctx.strokeStyle = 'rgba(232,226,212,0.18)';
+    ctx.strokeStyle = pal.line;
     ctx.setLineDash([8, 10]); ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(W / 2, 60); ctx.lineTo(W / 2, H - 40); ctx.stroke();
     ctx.setLineDash([]);
     // which color goes where
     ctx.font = '600 15px system-ui, sans-serif';
     ctx.textBaseline = 'middle';
-    ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(214,80,70,0.75)';
-    ctx.fillText('← 빨강', W / 2 - 18, 70);
-    ctx.textAlign = 'left'; ctx.fillStyle = 'rgba(240,234,220,0.6)';
+    ctx.textAlign = 'right'; ctx.fillStyle = pal.labelColor;
+    ctx.fillText(pal.label, W / 2 - 18, 70);
+    ctx.textAlign = 'left'; ctx.fillStyle = pal.rightLabelColor;
     ctx.fillText('흰색 →', W / 2 + 18, 70);
   }
 
@@ -420,21 +447,19 @@
   }
 
   function grainColor(g) {
-    const s = g.shade;
-    return g.color === RED
-      ? `rgb(${Math.round(200 * s)},${Math.round(52 * s)},${Math.round(46 * s)})`
-      : `rgb(${Math.round(242 * s)},${Math.round(236 * s)},${Math.round(220 * s)})`;
+    const s = g.shade, c = g.color === LEFT ? pal.left : pal.right;
+    return `rgb(${Math.round(c[0] * s)},${Math.round(c[1] * s)},${Math.round(c[2] * s)})`;
   }
 
   function drawGrains() {
     const L = CFG.grainHalf, r = CFG.grainRad;
     // shadows
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.fillStyle = pal.grainShadow;
     for (const g of grains) capsulePath(g.x + 0.9, g.y + 1.3, g.a, L, r), ctx.fill();
     for (const g of grains) {
       ctx.fillStyle = grainColor(g);
       capsulePath(g.x, g.y, g.a, L, r); ctx.fill();
-      ctx.fillStyle = g.color === RED ? 'rgba(255,170,160,0.45)' : 'rgba(255,255,255,0.55)';
+      ctx.fillStyle = g.color === LEFT ? pal.leftShine : pal.rightShine;
       capsulePath(g.x - 0.6, g.y - 0.7, g.a, L * 0.7, r * 0.35); ctx.fill();
     }
   }
@@ -549,6 +574,7 @@
   window.addEventListener('keydown', e => {
     if (e.key === 'r' || e.key === 'R') restart();
     if (e.key === 'd' || e.key === 'D') showContact = !showContact;
+    if (e.key === 'c' || e.key === 'C') setPalette(paletteOrder[(paletteOrder.indexOf(palKey) + 1) % paletteOrder.length]);
   });
 
   // ---------- loop ----------
@@ -567,6 +593,7 @@
     updateHud();
     requestAnimationFrame(frame);
   }
+  setPalette('black');
   restart();
   window.__rice = { grains, falling, sticks, CFG, step, restart, nextWave, onCorrectSide, get wave() { return wave; }, paused: false }; // for debugging in the console
   requestAnimationFrame(frame);
