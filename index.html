@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rice Sort — prototype</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1c1f24; }
+  canvas { display: block; width: 100vw; height: 100vh; cursor: none; touch-action: none; }
+  #hud { position: fixed; top: 12px; left: 0; right: 0; display: flex; justify-content: center;
+         gap: 24px; font: 600 18px/1.2 system-ui, sans-serif; color: #e8e2d4; pointer-events: none; }
+  #hud span { background: rgba(0,0,0,.35); padding: 6px 14px; border-radius: 8px; }
+  #help { position: fixed; bottom: 10px; left: 0; right: 0; text-align: center;
+          font: 13px system-ui, sans-serif; color: #8a8f99; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"><span id="left">왼쪽 0</span><span id="right">오른쪽 0</span></div>
+<div id="help">누르고 드래그: 젓가락으로 밀기 · 휠: 젓가락 각도 · R: 다시 쌓기 · D: 닿는 범위 보기</div>
+<script src="js/game.js"></script>
+</body>
+</html>

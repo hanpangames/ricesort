@@ -1,0 +1,313 @@
+// Rice Sort prototype: one chopstick (tip = mouse pointer) pushing rice grains, top-down view.
+// Physics: small position-based solver. Grains and the chopstick's contact part are capsules.
+(() => {
+  'use strict';
+
+  const CFG = {
+    grainCount: 160,
+    grainHalf: 5.5,        // half length of the grain's core segment (px)
+    grainRad: 3.5,         // capsule radius -> grain is 18 x 7 px
+    pileRadius: 95,
+    substeps: 8,
+    friction: 20,          // table friction: velocity decays as exp(-friction * t)
+    maxSpeed: 450,         // px/s cap so a fast flick nudges grains instead of flinging them
+    angFriction: 16,
+    stickRad: 5,           // contact capsule radius of the chopstick
+    stickContact: 110,     // length from the tip that touches the table when lowered
+    stickLength: 560,      // drawn length
+    stickAngle: 18 * Math.PI / 180, // 0 = rod goes straight down from the tip; + leans to the right
+    lowerTime: 0.07,       // seconds to lower / raise
+  };
+
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const hudL = document.getElementById('left');
+  const hudR = document.getElementById('right');
+  let W = 0, H = 0, dpr = 1;
+  let showContact = false;
+
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  // ---------- grains ----------
+  const grains = [];
+  const INV_I = 1 / (CFG.grainHalf * CFG.grainHalf / 3 + CFG.grainRad * CFG.grainRad / 2); // rod-ish inertia, mass 1
+
+  function spawnPile() {
+    grains.length = 0;
+    for (let i = 0; i < CFG.grainCount; i++) {
+      const r = CFG.pileRadius * Math.sqrt(Math.random()), t = Math.random() * Math.PI * 2;
+      grains.push({
+        x: W / 2 + r * Math.cos(t), y: H / 2 + r * Math.sin(t), a: Math.random() * Math.PI,
+        vx: 0, vy: 0, va: 0, px: 0, py: 0, pa: 0,
+        shade: 0.9 + Math.random() * 0.1,
+      });
+    }
+    for (let k = 0; k < 60; k++) solveGrainPairs(); // relax initial overlaps
+  }
+
+  // ---------- geometry ----------
+  // Closest points between segments P1Q1 and P2Q2 (Ericson, Real-Time Collision Detection 5.1.9).
+  const cp = { s: 0, t: 0, x1: 0, y1: 0, x2: 0, y2: 0 };
+  function closestSegSeg(p1x, p1y, q1x, q1y, p2x, p2y, q2x, q2y) {
+    const d1x = q1x - p1x, d1y = q1y - p1y, d2x = q2x - p2x, d2y = q2y - p2y;
+    const rx = p1x - p2x, ry = p1y - p2y;
+    const a = d1x * d1x + d1y * d1y, e = d2x * d2x + d2y * d2y, f = d2x * rx + d2y * ry;
+    let s, t;
+    if (a <= 1e-9 && e <= 1e-9) { s = t = 0; }
+    else if (a <= 1e-9) { s = 0; t = clamp01(f / e); }
+    else {
+      const c = d1x * rx + d1y * ry;
+      if (e <= 1e-9) { t = 0; s = clamp01(-c / a); }
+      else {
+        const b = d1x * d2x + d1y * d2y, den = a * e - b * b;
+        s = den > 1e-9 ? clamp01((b * f - c * e) / den) : 0;
+        t = (b * s + f) / e;
+        if (t < 0) { t = 0; s = clamp01(-c / a); }
+        else if (t > 1) { t = 1; s = clamp01((b - c) / a); }
+      }
+    }
+    cp.s = s; cp.t = t;
+    cp.x1 = p1x + d1x * s; cp.y1 = p1y + d1y * s;
+    cp.x2 = p2x + d2x * t; cp.y2 = p2y + d2y * t;
+  }
+  function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+
+  function ends(g) {
+    const ux = Math.cos(g.a) * CFG.grainHalf, uy = Math.sin(g.a) * CFG.grainHalf;
+    return [g.x - ux, g.y - uy, g.x + ux, g.y + uy];
+  }
+
+  // Push grain g by `depth` along normal (nx, ny) at contact point (qx, qy), with generalized inverse mass.
+  function applyCorrection(g, nx, ny, qx, qy, lambda) {
+    const rx = qx - g.x, ry = qy - g.y;
+    g.x += nx * lambda; g.y += ny * lambda;
+    g.a += (rx * ny - ry * nx) * lambda * INV_I;
+  }
+  function wOf(g, nx, ny, qx, qy) {
+    const rn = (qx - g.x) * ny - (qy - g.y) * nx;
+    return 1 + rn * rn * INV_I;
+  }
+
+  function solveGrainPairs() {
+    const R = CFG.grainRad * 2, reach = 2 * (CFG.grainHalf + CFG.grainRad);
+    const reach2 = reach * reach, n = grains.length;
+    for (let i = 0; i < n; i++) {
+      const A = grains[i];
+      for (let j = i + 1; j < n; j++) {
+        const B = grains[j];
+        const dx = B.x - A.x, dy = B.y - A.y;
+        if (dx * dx + dy * dy > reach2) continue;
+        const ea = ends(A), eb = ends(B);
+        closestSegSeg(ea[0], ea[1], ea[2], ea[3], eb[0], eb[1], eb[2], eb[3]);
+        let nx = cp.x2 - cp.x1, ny = cp.y2 - cp.y1;
+        let d = Math.hypot(nx, ny);
+        if (d >= R) continue;
+        if (d < 1e-6) { nx = -Math.sin(A.a); ny = Math.cos(A.a); d = 0; } else { nx /= d; ny /= d; }
+        const depth = R - d;
+        const mx = (cp.x1 + cp.x2) / 2, my = (cp.y1 + cp.y2) / 2; // contact point
+        const w = wOf(A, nx, ny, mx, my) + wOf(B, nx, ny, mx, my);
+        const lambda = depth / w;
+        applyCorrection(A, -nx, -ny, mx, my, lambda);
+        applyCorrection(B, nx, ny, mx, my, lambda);
+      }
+    }
+  }
+
+  // ---------- chopstick ----------
+  const stick = {
+    x: W / 2, y: H * 0.25,      // tip (= pointer)
+    tx: W / 2, ty: H * 0.25,    // pointer target this frame
+    angle: CFG.stickAngle,
+    down: false, height: 1,     // 1 = raised, 0 = touching the table
+  };
+  function stickDir() { return [Math.sin(stick.angle), Math.cos(stick.angle)]; }
+  function touching() { return stick.height < 0.15; }
+
+  function solveStick() {
+    if (!touching()) return;
+    const [dx, dy] = stickDir();
+    const ax = stick.x, ay = stick.y, bx = ax + dx * CFG.stickContact, by = ay + dy * CFG.stickContact;
+    const R = CFG.stickRad + CFG.grainRad;
+    const reach = CFG.stickContact + CFG.grainHalf + R;
+    for (const g of grains) {
+      const ox = g.x - ax, oy = g.y - ay;
+      if (ox * ox + oy * oy > reach * reach) continue;
+      const e = ends(g);
+      closestSegSeg(ax, ay, bx, by, e[0], e[1], e[2], e[3]);
+      let nx = cp.x2 - cp.x1, ny = cp.y2 - cp.y1;
+      let d = Math.hypot(nx, ny);
+      if (d >= R) continue;
+      if (d < 1e-6) { nx = dy; ny = -dx; d = 0; } else { nx /= d; ny /= d; }
+      const qx = cp.x2 - nx * CFG.grainRad, qy = cp.y2 - ny * CFG.grainRad; // point on the grain's surface
+      const lambda = (R - d) / wOf(g, nx, ny, qx, qy); // stick is kinematic (infinite mass)
+      applyCorrection(g, nx, ny, qx, qy, lambda);
+    }
+  }
+
+  function solveBounds() {
+    const m = CFG.grainHalf + CFG.grainRad;
+    for (const g of grains) {
+      if (g.x < m) g.x = m; else if (g.x > W - m) g.x = W - m;
+      if (g.y < m) g.y = m; else if (g.y > H - m) g.y = H - m;
+    }
+  }
+
+  // ---------- simulation step ----------
+  function step(dt) {
+    const target = stick.down ? 0 : 1;
+    const dh = dt / CFG.lowerTime;
+    stick.height = target < stick.height ? Math.max(0, stick.height - dh) : Math.min(1, stick.height + dh);
+
+    const S = CFG.substeps, h = dt / S;
+    const sx0 = stick.x, sy0 = stick.y;
+    const lin = Math.exp(-CFG.friction * h), ang = Math.exp(-CFG.angFriction * h);
+    for (let k = 1; k <= S; k++) {
+      stick.x = sx0 + (stick.tx - sx0) * k / S; // sweep the stick through the substeps
+      stick.y = sy0 + (stick.ty - sy0) * k / S;
+      for (const g of grains) {
+        g.px = g.x; g.py = g.y; g.pa = g.a;
+        g.x += g.vx * h; g.y += g.vy * h; g.a += g.va * h;
+      }
+      solveStick();
+      solveGrainPairs();
+      solveStick();      // the stick wins over grain-grain pushes
+      solveBounds();
+      for (const g of grains) {
+        g.vx = (g.x - g.px) / h * lin; g.vy = (g.y - g.py) / h * lin; g.va = (g.a - g.pa) / h * ang;
+        const sp = Math.hypot(g.vx, g.vy);
+        if (sp > CFG.maxSpeed) { g.vx *= CFG.maxSpeed / sp; g.vy *= CFG.maxSpeed / sp; }
+        if (g.va > 25) g.va = 25; else if (g.va < -25) g.va = -25;
+      }
+    }
+  }
+
+  // ---------- drawing ----------
+  function drawTable() {
+    ctx.fillStyle = '#1c1f24';
+    ctx.fillRect(0, 0, W, H);
+    const grad = ctx.createRadialGradient(W / 2, H / 2, 50, W / 2, H / 2, Math.max(W, H) * 0.7);
+    grad.addColorStop(0, '#2b2f37'); grad.addColorStop(1, '#16181c');
+    ctx.fillStyle = grad; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(232,226,212,0.18)';
+    ctx.setLineDash([8, 10]); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(W / 2, 60); ctx.lineTo(W / 2, H - 40); ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  function drawGrains() {
+    const L = CFG.grainHalf, r = CFG.grainRad;
+    // shadows
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    for (const g of grains) capsulePath(g.x + 1.2, g.y + 1.8, g.a, L, r), ctx.fill();
+    for (const g of grains) {
+      const v = Math.round(240 * g.shade);
+      ctx.fillStyle = `rgb(${v},${Math.round(v * 0.975)},${Math.round(v * 0.91)})`;
+      capsulePath(g.x, g.y, g.a, L, r); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      capsulePath(g.x - 0.8, g.y - 0.9, g.a, L * 0.7, r * 0.35); ctx.fill();
+    }
+  }
+  function capsulePath(x, y, a, L, r) {
+    ctx.beginPath();
+    ctx.ellipse(x, y, L + r, r, a, 0, Math.PI * 2);
+  }
+
+  function drawStick() {
+    const [dx, dy] = stickDir();
+    const px = -dy, py = dx; // perpendicular
+    const len = CFG.stickLength, w0 = 3.2, w1 = 9;
+    const lift = stick.height; // 0..1
+    const tipX = stick.x, tipY = stick.y;
+    const poly = (ox, oy) => {
+      ctx.beginPath();
+      ctx.moveTo(tipX + ox + px * w0, tipY + oy + py * w0);
+      ctx.lineTo(tipX + ox + dx * len + px * w1, tipY + oy + dy * len + py * w1);
+      ctx.lineTo(tipX + ox + dx * len - px * w1, tipY + oy + dy * len - py * w1);
+      ctx.lineTo(tipX + ox - px * w0, tipY + oy - py * w0);
+      ctx.closePath();
+    };
+    // shadow: farther and softer when raised
+    ctx.save();
+    ctx.filter = `blur(${2 + lift * 5}px)`;
+    ctx.fillStyle = `rgba(0,0,0,${0.55 - lift * 0.25})`;
+    poly(3 + lift * 22, 4 + lift * 26); ctx.fill();
+    ctx.restore();
+    // rod
+    const g = ctx.createLinearGradient(tipX + px * w1, tipY + py * w1, tipX - px * w1, tipY - py * w1);
+    g.addColorStop(0, '#5a3a22'); g.addColorStop(0.45, '#b98a5a'); g.addColorStop(1, '#6b4528');
+    ctx.fillStyle = g;
+    poly(0, 0); ctx.fill();
+    // darker tip that touches the food
+    ctx.fillStyle = 'rgba(40,25,15,0.35)';
+    ctx.beginPath();
+    ctx.moveTo(tipX + px * w0, tipY + py * w0);
+    const t = 40, wt = w0 + (w1 - w0) * t / len;
+    ctx.lineTo(tipX + dx * t + px * wt, tipY + dy * t + py * wt);
+    ctx.lineTo(tipX + dx * t - px * wt, tipY + dy * t - py * wt);
+    ctx.lineTo(tipX - px * w0, tipY - py * w0);
+    ctx.closePath(); ctx.fill();
+
+    if (showContact) {
+      ctx.strokeStyle = touching() ? 'rgba(255,90,90,0.9)' : 'rgba(120,200,255,0.7)';
+      ctx.lineWidth = 1;
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(tipX, tipY);
+      ctx.lineTo(tipX + dx * CFG.stickContact, tipY + dy * CFG.stickContact);
+      ctx.lineWidth = CFG.stickRad * 2; ctx.globalAlpha = 0.35; ctx.stroke();
+      ctx.globalAlpha = 1; ctx.lineCap = 'butt';
+    }
+  }
+
+  function updateHud() {
+    let l = 0;
+    for (const g of grains) if (g.x < W / 2) l++;
+    hudL.textContent = `왼쪽 ${l}`;
+    hudR.textContent = `오른쪽 ${grains.length - l}`;
+  }
+
+  // ---------- input ----------
+  function setTarget(e) {
+    const r = canvas.getBoundingClientRect();
+    stick.tx = e.clientX - r.left; stick.ty = e.clientY - r.top;
+  }
+  canvas.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    setTarget(e); stick.down = true; canvas.setPointerCapture(e.pointerId);
+  });
+  canvas.addEventListener('pointermove', setTarget);
+  const release = () => { stick.down = false; };
+  canvas.addEventListener('pointerup', release);
+  canvas.addEventListener('pointercancel', release);
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    stick.angle = Math.max(-1.2, Math.min(1.2, stick.angle + Math.sign(e.deltaY) * 0.08));
+  }, { passive: false });
+  window.addEventListener('keydown', e => {
+    if (e.key === 'r' || e.key === 'R') spawnPile();
+    if (e.key === 'd' || e.key === 'D') showContact = !showContact;
+  });
+
+  // ---------- loop ----------
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(1 / 30, (now - last) / 1000);
+    last = now;
+    step(dt);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawTable();
+    drawGrains();
+    drawStick();
+    updateHud();
+    requestAnimationFrame(frame);
+  }
+  spawnPile();
+  stick.x = stick.tx = W / 2; stick.y = stick.ty = H * 0.2;
+  window.__rice = { grains, stick, CFG }; // for debugging in the console
+  requestAnimationFrame(frame);
+})();
