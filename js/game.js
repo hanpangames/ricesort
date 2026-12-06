@@ -28,11 +28,14 @@
     maxLean: 30 * Math.PI / 180, // mobile: the trailing chopstick never leans further than this
   };
 
-  // Mobile version: one chopstick driven by touch (or the mouse, with ?mobile in the URL).
-  // It starts upright where you touch, and its back end trails behind the tip as you drag,
-  // so dragging right leans it like the PC left stick ("/") and dragging left like the right one ("\").
-  const MOBILE = new URLSearchParams(location.search).has('mobile') ||
-    window.matchMedia('(pointer: coarse)').matches;
+  // The version is picked from the device: a touch screen as the main pointer (phones, tablets)
+  // gets the mobile version, a mouse or trackpad gets the PC version. ?mobile / ?pc in the URL
+  // force one or the other.
+  // Mobile version: one chopstick driven by touch. It starts upright where you touch, and its back
+  // end trails behind the tip as you drag, so dragging right leans it like the PC left stick ("/")
+  // and dragging left like the right one ("\").
+  const query = new URLSearchParams(location.search);
+  const MOBILE = query.has('mobile') || (!query.has('pc') && window.matchMedia('(pointer: coarse)').matches);
 
   const canvas = document.getElementById('c');
   const ctx = canvas.getContext('2d');
