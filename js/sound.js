@@ -6,7 +6,7 @@
 // Browsers only allow audio after a click or key press, so init() is called from the Start button.
 window.RiceSound = (() => {
   'use strict';
-  let ac = null, master = null, bed = null, bedGain = null, noise = null;
+  let ac = null, master = null, bed = null, bedGain = null, bedFilter = null, noise = null;
   let muted = localStorage.getItem('riceSortMuted') === '1';
   const VOLUME = 0.7;
   let tickBudget = 0; // fractional ticks carried over between frames
@@ -29,16 +29,19 @@ window.RiceSound = (() => {
     bed = ac.createBufferSource(); bed.buffer = noise; bed.loop = true;
     const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 4200; bp.Q.value = 0.8;
     bedGain = ac.createGain(); bedGain.gain.value = 0;
+    bedFilter = bp;
     bed.connect(bp).connect(bedGain).connect(master);
     bed.start();
   }
 
   // One grain click: a few milliseconds of high-passed noise at a random pitch and level.
-  function tick(t, level) {
+  // `low` (0..1) lowers the filter so dense pushes get more body and less fizz.
+  function tick(t, level, low = 0) {
     const src = ac.createBufferSource();
     src.buffer = noise;
     src.playbackRate.value = 0.6 + Math.random() * 0.9;
-    const hp = ac.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800 + Math.random() * 2500;
+    const hp = ac.createBiquadFilter(); hp.type = 'highpass';
+    hp.frequency.value = (1800 + Math.random() * 2500) * (1 - 0.5 * low);
     const g = ac.createGain();
     const len = 0.004 + Math.random() * 0.01;
     g.gain.setValueAtTime(level * (0.3 + Math.random() * 0.7), t);
@@ -48,16 +51,23 @@ window.RiceSound = (() => {
   }
 
   // Called every frame with the total speed of moving grains (px/s summed) and the frame time.
+  // Small pushes: a few crisp ticks (unchanged). Big pushes used to turn into a loud, bright hiss,
+  // so above SMALL the sound is compressed: ticks get more numerous but each one quieter and
+  // lower, and the hiss stays faint and warmer, so a big sweep sounds like a dense, soft pour.
+  const SMALL = 4000;
   function rustle(energy, dt) {
     if (!ac || muted) return;
     const now = ac.currentTime;
-    const target = Math.min(0.09, energy / 90000);
-    bedGain.gain.setTargetAtTime(target, now, 0.05);
-    tickBudget += Math.min(450, energy / 25) * dt;   // ticks per second grows with movement
-    let n = Math.min(14, Math.floor(tickBudget));
+    const big = energy > SMALL ? Math.min(1, Math.log2(energy / SMALL) / 4) : 0; // 0 small .. 1 huge (16x)
+    bedGain.gain.setTargetAtTime(Math.min(0.03, energy / 150000), now, 0.08);
+    bedFilter.frequency.setTargetAtTime(4200 - 2000 * big, now, 0.08);
+    const rate = energy <= SMALL ? energy / 25 : SMALL / 25 + 220 * big;  // ticks per second
+    const level = energy <= SMALL ? 0.05 + energy / 120000 : (0.05 + SMALL / 120000) * (1 - 0.45 * big);
+    tickBudget += rate * dt;
+    let n = Math.min(10, Math.floor(tickBudget));
     tickBudget -= n;
     if (tickBudget > 3) tickBudget = 3;
-    for (let i = 0; i < n; i++) tick(now + Math.random() * dt, 0.05 + Math.min(0.1, energy / 120000));
+    for (let i = 0; i < n; i++) tick(now + Math.random() * dt, level, big);
   }
 
   // Grains of a wave landing on the table.
