@@ -52,9 +52,12 @@
   #mbar button { min-width: 44px; height: 44px; padding: 0 12px; border: 0; border-radius: 10px;
                  background: rgba(0,0,0,.4); color: #e8e2d4; font: 700 15px system-ui, sans-serif; }
   html, body { touch-action: none; overscroll-behavior: none; }
+  #stage { position: fixed; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 0 0; }
 </style>
 </head>
 <body>
+<!-- everything on screen lives in #stage; on a phone held upright game.js turns it sideways -->
+<div id="stage">
 <canvas id="c"></canvas>
 <div id="hud"><span id="sorted">Sorted 0</span><span id="remain">Remaining 0</span></div>
 <div id="help">Black rice to the left, white rice to the right · Left / right mouse button: left / right chopstick · R: restart · H: controls · <span id="mute">M: mute</span></div>
@@ -87,6 +90,7 @@
       <button id="confirmYes" type="button">Start over</button>
     </div>
   </div>
+</div>
 </div>
 <script src="js/sound.js"></script>
 <script src="js/game.js"></script>

@@ -46,9 +46,19 @@
 
   // Physics runs in fixed game units; only drawing is scaled. The canvas is sized and placed on
   // whole device pixels, so the browser never resamples (blurs) the finished frame.
+  // Mobile plays in landscape only. Where the browser can lock the screen (Android, after Start
+  // goes fullscreen) it does; otherwise, while the phone is held upright, the whole stage is
+  // turned a quarter turn clockwise so the game still fills the screen sideways.
+  const stage = document.getElementById('stage');
+  let rotated = false;
   function resize() {
     const ratio = window.devicePixelRatio || 1;
-    const devW = Math.floor(window.innerWidth * ratio), devH = Math.floor(window.innerHeight * ratio);
+    const vw = window.innerWidth, vh = window.innerHeight;
+    rotated = MOBILE && vh > vw;
+    const sw = rotated ? vh : vw, sh = rotated ? vw : vh; // stage size, in its own (game-upright) frame
+    stage.style.width = `${sw}px`; stage.style.height = `${sh}px`;
+    stage.style.transform = rotated ? `translateX(${vw}px) rotate(90deg)` : '';
+    const devW = Math.floor(sw * ratio), devH = Math.floor(sh * ratio);
     const scale = Math.min(devW / W, devH / H);
     const bw = Math.floor(W * scale), bh = Math.floor(H * scale);
     canvas.width = bw; canvas.height = bh;
@@ -614,6 +624,8 @@
   const held = [false, false];
   function pointerPos(e) {
     const r = canvas.getBoundingClientRect();
+    // turned stage: game x runs down the screen, game y runs from the right edge to the left
+    if (rotated) return [(e.clientY - r.top) * W / r.height, (r.right - e.clientX) * H / r.width];
     return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; // screen px -> game units
   }
   function syncButtons(e) {
@@ -642,7 +654,19 @@
   const intro = document.getElementById('intro');
   const startBtn = document.getElementById('start');
   let started = false;
+  // On a real touch device (not ?mobile on a PC), Start also goes fullscreen and locks the screen
+  // to landscape where the browser allows it (Android Chrome). iPhones ignore this and fall back
+  // to the turned stage in resize().
+  const TOUCH = window.matchMedia('(pointer: coarse)').matches;
+  function lockLandscape() {
+    const el = document.documentElement;
+    if (!TOUCH || document.fullscreenElement || !el.requestFullscreen) return;
+    el.requestFullscreen({ navigationUI: 'hide' })
+      .then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'))
+      .catch(() => {});
+  }
   function closeIntro() {
+    if (MOBILE) lockLandscape();
     RiceSound.init(); // audio may only start from a click or key press
     intro.hidden = true;
     if (!started) {
