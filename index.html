@@ -40,6 +40,12 @@
   #start { display: block; width: 100%; padding: 12px; border: 0; border-radius: 10px; cursor: pointer;
            background: #c79a63; color: #1f1a14; font: 700 17px system-ui, sans-serif; }
   #start:hover { background: #d6aa73; }
+  /* "Switch to mobile / PC version" link under Start, only before the first game */
+  #switchVer { display: inline-block; margin-top: 12px; padding: 4px 8px; border: 0; background: none;
+               cursor: pointer; font: 13px system-ui, sans-serif; color: rgba(232,226,212,0.6);
+               text-decoration: underline; text-underline-offset: 3px; }
+  #switchVer:hover { color: #e8e2d4; }
+  #switchVer[hidden] { display: none; }
 
   /* Performance readout, toggled with Tab */
   #perf { position: fixed; top: 12px; left: 12px; padding: 6px 10px; border-radius: 8px;
@@ -79,6 +85,7 @@
     </svg>
     <p class="map" id="mapText"><span class="l">Left button</span> → left chopstick<br><span class="r">Right button</span> → right chopstick</p>
     <button id="start" type="button">Start</button>
+    <button id="switchVer" type="button">Switch to mobile version</button>
   </div>
 </div>
 
@@ -94,6 +101,6 @@
 </div>
 <!-- bump ?v= on every change to the js files, so browsers fetch the new code instead of a cached copy -->
 <script src="js/sound.js?v=2"></script>
-<script src="js/game.js?v=2"></script>
+<script src="js/game.js?v=3"></script>
 </body>
 </html>

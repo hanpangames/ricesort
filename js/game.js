@@ -740,10 +740,21 @@
     syncButtons({ clientX: 0, clientY: 0, buttons: 0 }); // lift any held chopstick
     RiceSound.rustle(0, 0); // hush the hiss while paused
     startBtn.textContent = started ? 'Resume' : 'Start';
+    switchBtn.hidden = started;
     intro.hidden = false;
     startBtn.focus();
   }
   startBtn.addEventListener('click', closeIntro);
+  // For a device that got the wrong version (a touch laptop, an iPad with a mouse): reload with
+  // ?pc or ?mobile. Only on the first card, so it never throws away a table of rice.
+  const switchBtn = document.getElementById('switchVer');
+  switchBtn.textContent = MOBILE ? 'Switch to PC version' : 'Switch to mobile version';
+  switchBtn.addEventListener('click', () => {
+    const q = new URLSearchParams(location.search);
+    q.delete('mobile'); q.delete('pc');
+    q.set(MOBILE ? 'pc' : 'mobile', '');
+    location.replace(location.pathname + '?' + q.toString().replace(/=(?=&|$)/g, '') + location.hash);
+  });
   window.addEventListener('keydown', e => {
     if (e.key === 'Tab') { e.preventDefault(); perfEl.hidden = !perfEl.hidden; return; } // performance readout
     if (!confirmEl.hidden) {             // Enter / Space press the focused button by themselves
