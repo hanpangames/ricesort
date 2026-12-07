@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Rice Sort icon: a black grain on the darker left half, a white grain on the right, a chopstick across -->
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="45%" r="70%">
+      <stop offset="0" stop-color="#6e727a"/>
+      <stop offset="1" stop-color="#3f4247"/>
+    </radialGradient>
+    <linearGradient id="stick" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#5a3a22"/>
+      <stop offset=".45" stop-color="#b98a5a"/>
+      <stop offset="1" stop-color="#6b4528"/>
+    </linearGradient>
+    <clipPath id="tile"><rect width="64" height="64" rx="14"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="64" height="64" fill="url(#bg)"/>
+    <rect width="32" height="64" fill="#000" opacity=".16"/>
+  </g>
+  <ellipse cx="17" cy="38" rx="12.5" ry="4.2" transform="rotate(-28 17 38)" fill="#2e202a"/>
+  <ellipse cx="14.8" cy="36.9" rx="6.5" ry="1.2" transform="rotate(-28 14.8 36.9)" fill="#fff" opacity=".22"/>
+  <ellipse cx="47" cy="38" rx="12.5" ry="4.2" transform="rotate(24 47 38)" fill="#f4efe2"/>
+  <ellipse cx="45.2" cy="36.6" rx="6.5" ry="1.2" transform="rotate(24 45.2 36.6)" fill="#fff" opacity=".7"/>
+  <path d="M38.5 4 L41.5 4.6 L26 61 L20 59.6 Z" fill="url(#stick)"/>
+</svg>

@@ -54,7 +54,6 @@
   // tip can still get under the lowest grains and pull them back up.
   const FLOOR = MOBILE ? H - 100 : H;
   let dpr = 1, dprY = 1;       // canvas pixels per game unit, across and down (screen scale x device pixel ratio)
-  let showContact = false;
 
   // Physics runs in fixed game units; only drawing is scaled. The canvas is sized and placed on
   // whole device pixels, so the browser never resamples (blurs) the finished frame.
@@ -613,19 +612,6 @@
     ctx.lineTo(tipX - px * w0, tipY - py * w0);
     ctx.closePath(); ctx.fill();
 
-    if (showContact) {
-      // where a grain's centerline can't go: the stick shape grown by the grain radius
-      const r = CFG.grainRad, a = w0 + r, b = w1 + r;
-      ctx.strokeStyle = touching(stick) ? 'rgba(255,90,90,0.85)' : 'rgba(120,200,255,0.6)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(tipX + px * a, tipY + py * a);
-      ctx.lineTo(tipX + dx * len + px * b, tipY + dy * len + py * b);
-      ctx.moveTo(tipX + dx * len - px * b, tipY + dy * len - py * b);
-      ctx.lineTo(tipX - px * a, tipY - py * a);
-      ctx.stroke();
-      ctx.beginPath(); ctx.arc(tipX, tipY, a, 0, Math.PI * 2); ctx.stroke();
-    }
   }
 
   function updateHud() {
@@ -767,7 +753,6 @@
     }
     if (e.key === 'h' || e.key === 'H') openIntro();
     if ((e.key === 'r' || e.key === 'R') && !e.repeat) askRestart();
-    if (e.key === 'd' || e.key === 'D') showContact = !showContact;
     if (e.key === 'm' || e.key === 'M') showMute(RiceSound.toggleMute());
   });
   const muteEl = document.getElementById('mute');
