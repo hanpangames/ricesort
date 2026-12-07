@@ -7,7 +7,10 @@
 window.RiceSound = (() => {
   'use strict';
   let ac = null, master = null, bed = null, bedGain = null, bedFilter = null, noise = null;
-  let muted = localStorage.getItem('riceSortMuted') === '1';
+  // Storage can be blocked (embedded on another site such as itch.io with third-party storage off):
+  // then the mute setting just isn't remembered, instead of the game failing to start.
+  let muted = false;
+  try { muted = localStorage.getItem('riceSortMuted') === '1'; } catch (e) {}
   const VOLUME = 0.7;
   let tickBudget = 0; // fractional ticks carried over between frames
 
@@ -110,7 +113,7 @@ window.RiceSound = (() => {
 
   function toggleMute() {
     muted = !muted;
-    localStorage.setItem('riceSortMuted', muted ? '1' : '0');
+    try { localStorage.setItem('riceSortMuted', muted ? '1' : '0'); } catch (e) {}
     if (master) master.gain.setTargetAtTime(muted ? 0 : VOLUME, ac.currentTime, 0.02);
     if (muted && bedGain) bedGain.gain.setTargetAtTime(0, ac.currentTime, 0.02);
     return muted;
