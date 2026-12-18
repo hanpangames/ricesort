@@ -9,3 +9,10 @@
 - js 파일을 바꿔서 배포할 때는 `index.html`의 `<script src="js/...?v=N">` 숫자를 올린다. 안 올리면 폰·브라우저가 캐시된 예전 코드를 최대 10분간 계속 씀(Pages는 max-age=600).
 - 로컬 실행: `powershell -ExecutionPolicy Bypass -File serve.ps1` → http://localhost:8766/
   (이 PC에는 Python/Node가 없어서 PowerShell 정적 서버를 쓴다. colormatch는 8765 포트.)
+
+## 배우면서 일하기 (사용자 결정 2026-12-18)
+게임 기획·아트 디렉션을 정하는 대화에서는 hanpangames/notes `CLAUDE.md`의 "배우면서 일하기" 규칙을 따른다 (코딩·문서·커밋·일정에는 끔). 핵심:
+1. 바로 만들지 말고 방향이 다른 안 3개와 그 분야 용어를 먼저 보여 준다.
+2. 결과물 뒤에 고른 이유, 버린 대안, 트레이드오프를 2~3줄.
+3. 기대와 다를 때 원인을 3줄로 먼저 설명하고 고친다.
+처음 나온 용어만 예시와 함께 자세히, 설명한 용어는 notes `GLOSSARY.md`에 적는다.
