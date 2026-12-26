@@ -36,6 +36,40 @@
   // and dragging left like the right one ("\").
   const query = new URLSearchParams(location.search);
   const MOBILE = query.has('mobile') || (!query.has('pc') && window.matchMedia('(pointer: coarse)').matches);
+  // Screen language: Korean when the browser is set to Korean, English otherwise.
+  // ?ko / ?en in the URL force one or the other.
+  const KO = query.has('ko') || (!query.has('en') && /^ko\b/i.test(navigator.language || ''));
+  const T = KO ? {
+    black: '← 흑미', white: '백미 →',
+    sorted: n => `고른 쌀 ${n}`, remaining: n => `남은 쌀 ${n}`, allSorted: '다 골랐어요!',
+    helpPc: '흑미는 왼쪽, 백미는 오른쪽 · 마우스 왼쪽 / 오른쪽 버튼: 왼쪽 / 오른쪽 젓가락 · R: 다시 시작 · H: 조작법 · ',
+    helpMobile: '흑미는 왼쪽, 백미는 오른쪽 · 끌어서 젓가락 움직이기',
+    mapPc: '<span class="l">왼쪽 버튼</span> → 왼쪽 젓가락<br><span class="r">오른쪽 버튼</span> → 오른쪽 젓가락',
+    mapMobile: '화면을 누른 채 끌어서<br>젓가락을 움직이세요',
+    start: '시작', resume: '계속하기', toPc: 'PC 버전으로 바꾸기', toMobile: '모바일 버전으로 바꾸기',
+    restartQ: '다시 시작할까요? 탁자 위의 쌀이 모두 사라져요.', restartYes: '다시 시작',
+    leaveQ: 'Rice Sort를 나갈까요? 탁자 위의 쌀이 사라져요.', leaveYes: '나가기', keepPlaying: '계속하기',
+    muteOn: 'M: 소리 켜기', muteOff: 'M: 소리 끄기', soundOn: '소리 켜짐', soundOff: '소리 꺼짐', restartBtn: '다시 시작',
+  } : {
+    black: '← Black', white: 'White →',
+    sorted: n => `Sorted ${n}`, remaining: n => `Remaining ${n}`, allSorted: 'All sorted!',
+    helpPc: 'Black rice to the left, white rice to the right · Left / right mouse button: left / right chopstick · R: restart · H: controls · ',
+    helpMobile: 'Black rice to the left, white rice to the right · Drag to move the chopstick',
+    mapPc: '<span class="l">Left button</span> → left chopstick<br><span class="r">Right button</span> → right chopstick',
+    mapMobile: 'Touch and drag<br>to move the chopstick',
+    start: 'Start', resume: 'Resume', toPc: 'Switch to PC version', toMobile: 'Switch to mobile version',
+    restartQ: 'Start over? All the rice on the table will be cleared.', restartYes: 'Start over',
+    leaveQ: 'Leave Rice Sort? Your table will be lost.', leaveYes: 'Leave', keepPlaying: 'Keep playing',
+    muteOn: 'M: sound on', muteOff: 'M: mute', soundOn: 'Sound on', soundOff: 'Sound off', restartBtn: 'Restart',
+  };
+  if (KO) {
+    document.documentElement.lang = 'ko';
+    document.getElementById('help').firstChild.textContent = T.helpPc; // keeps the #mute span after it
+    document.getElementById('mapText').innerHTML = T.mapPc;
+    document.getElementById('confirmNo').textContent = T.keepPlaying;
+    document.getElementById('start').textContent = T.start;
+    document.getElementById('mRestart').textContent = T.restartBtn;
+  }
 
   const canvas = document.getElementById('c');
   const ctx = canvas.getContext('2d');
@@ -92,7 +126,7 @@
   const pal = {
     left: [46, 32, 42], leftShine: 'rgba(255,255,255,0.22)',     // black rice: near-black with a purple cast
     right: [244, 239, 226], rightShine: 'rgba(255,255,255,0.6)', // white rice
-    label: '← Black', rightLabel: 'White →',
+    label: T.black, rightLabel: T.white,
     labelColor: 'rgba(232,226,212,0.7)', rightLabelColor: 'rgba(244,239,226,0.85)',
     bgEdge: '#3f4247', bgCenter: '#686c73', page: '#2a2c30', // page = around the table
     leftTint: 'rgba(0,0,0,0.14)', rightTint: 'rgba(244,239,226,0.05)',
@@ -617,8 +651,8 @@
   function updateHud() {
     let wrong = falling.length;
     for (const g of grains) if (!onCorrectSide(g)) wrong++;
-    hudSorted.textContent = `Sorted ${grains.length + falling.length - wrong}`;
-    hudLeft.textContent = wrong || !grains.length ? `Remaining ${wrong}` : 'All sorted!';
+    hudSorted.textContent = T.sorted(grains.length + falling.length - wrong);
+    hudLeft.textContent = wrong || !grains.length ? T.remaining(wrong) : T.allSorted;
   }
 
   // ---------- input ----------
@@ -705,12 +739,12 @@
   function hasProgress() { return started && grains.length + falling.length > 0; }
   function askRestart() {
     if (!hasProgress()) { restart(); return; }
-    askConfirm('Start over? All the rice on the table will be cleared.', 'Start over', restart);
+    askConfirm(T.restartQ, T.restartYes, restart);
   }
   window.addEventListener('popstate', () => {
     if (leaving || !started) return;
     if (!confirmEl.hidden) { history.pushState({ riceSort: true }, ''); return; }
-    askConfirm('Leave Rice Sort? Your table will be lost.', 'Leave',
+    askConfirm(T.leaveQ, T.leaveYes,
       () => { leaving = true; history.back(); },              // really go back
       () => history.pushState({ riceSort: true }, ''));       // stay: put the guard step back
   });
@@ -725,7 +759,7 @@
   function openIntro() {
     syncButtons({ clientX: 0, clientY: 0, buttons: 0 }); // lift any held chopstick
     RiceSound.rustle(0, 0); // hush the hiss while paused
-    startBtn.textContent = started ? 'Resume' : 'Start';
+    startBtn.textContent = started ? T.resume : T.start;
     switchBtn.hidden = started;
     intro.hidden = false;
     startBtn.focus();
@@ -734,7 +768,7 @@
   // For a device that got the wrong version (a touch laptop, an iPad with a mouse): reload with
   // ?pc or ?mobile. Only on the first card, so it never throws away a table of rice.
   const switchBtn = document.getElementById('switchVer');
-  switchBtn.textContent = MOBILE ? 'Switch to PC version' : 'Switch to mobile version';
+  switchBtn.textContent = MOBILE ? T.toPc : T.toMobile;
   switchBtn.addEventListener('click', () => {
     const q = new URLSearchParams(location.search);
     q.delete('mobile'); q.delete('pc');
@@ -756,7 +790,7 @@
     if (e.key === 'm' || e.key === 'M') showMute(RiceSound.toggleMute());
   });
   const muteEl = document.getElementById('mute');
-  function showMute(muted) { muteEl.textContent = muted ? 'M: sound on' : 'M: mute'; }
+  function showMute(muted) { muteEl.textContent = muted ? T.muteOn : T.muteOff; }
   showMute(RiceSound.muted);
 
   // ---------- performance readout (Tab) ----------
@@ -774,10 +808,10 @@
   // ---------- mobile screen texts and buttons ----------
   if (MOBILE) {
     document.getElementById('mouseArt').style.display = 'none';
-    document.getElementById('mapText').innerHTML = 'Touch and drag<br>to move the chopstick';
-    document.getElementById('help').textContent = 'Black rice to the left, white rice to the right · Drag to move the chopstick';
+    document.getElementById('mapText').innerHTML = T.mapMobile;
+    document.getElementById('help').textContent = T.helpMobile;
     const mbar = document.getElementById('mbar'), mSound = document.getElementById('mSound');
-    const showSound = () => { mSound.textContent = RiceSound.muted ? 'Sound off' : 'Sound on'; };
+    const showSound = () => { mSound.textContent = RiceSound.muted ? T.soundOff : T.soundOn; };
     mbar.hidden = false; showSound();
     document.getElementById('mRestart').addEventListener('click', askRestart);
     document.getElementById('mHelp').addEventListener('click', openIntro);
