@@ -41,7 +41,7 @@
   const KO = query.has('ko') || (!query.has('en') && /^ko\b/i.test(navigator.language || ''));
   const T = KO ? {
     black: '← 흑미', white: '백미 →',
-    sorted: n => `고른 쌀 ${n}`, remaining: n => `남은 쌀 ${n}`, allSorted: '다 골랐어요!',
+    sorted: n => `분류 완료 ${n}`, remaining: n => `남은 쌀 ${n}`, allSorted: '다 나눴어요!',
     helpPc: '흑미는 왼쪽, 백미는 오른쪽 · 마우스 왼쪽 / 오른쪽 버튼: 왼쪽 / 오른쪽 젓가락 · R: 다시 시작 · H: 조작법 · ',
     helpMobile: '흑미는 왼쪽, 백미는 오른쪽 · 끌어서 젓가락 움직이기',
     mapPc: '<span class="l">왼쪽 버튼</span> → 왼쪽 젓가락<br><span class="r">오른쪽 버튼</span> → 오른쪽 젓가락',
